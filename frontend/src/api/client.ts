@@ -291,3 +291,53 @@ export async function deleteWorkspaceEnv(workspaceId: string, envId: string): Pr
     { method: "DELETE" }
   );
 }
+
+export interface AuthProvidersStatus {
+  google: boolean;
+  github: boolean;
+  email_otp: boolean;
+  phone_otp: boolean;
+  smtp_configured: boolean;
+  sms_configured: boolean;
+}
+
+export interface OtpSendResponse {
+  sent: boolean;
+  channel: "email" | "phone";
+  target: string;
+  expires_in_seconds: number;
+  provider_delivered: boolean;
+  dev_code?: string;
+}
+
+export async function fetchAuthProviders(): Promise<AuthProvidersStatus> {
+  return requestJson<AuthProvidersStatus>("/api/auth/providers");
+}
+
+export async function sendOtp(
+  channel: "email" | "phone",
+  target: string
+): Promise<OtpSendResponse> {
+  return requestJson<OtpSendResponse>("/api/auth/otp/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channel, target }),
+  });
+}
+
+export async function verifyOtp(
+  channel: "email" | "phone",
+  target: string,
+  code: string,
+  name?: string
+): Promise<AuthSessionResponse> {
+  return requestJson<AuthSessionResponse>("/api/auth/otp/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ channel, target, code, name }),
+  });
+}
+
+export async function startOAuth(provider: "google" | "github"): Promise<{ url: string; state: string }> {
+  return requestJson<{ url: string; state: string }>(`/api/auth/oauth/${provider}/start`);
+}

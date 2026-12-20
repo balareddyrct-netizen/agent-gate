@@ -53,8 +53,10 @@ import { BuildStudioView } from "./components/BuildStudioView";
 import { EnvironmentsModal } from "./components/EnvironmentsModal";
 import { HistoryView } from "./components/HistoryView";
 import { ImportModal } from "./components/ImportModal";
+import { LoginPage } from "./components/LoginPage";
 import { PluginsView } from "./components/PluginsView";
 import { SecurityPackView } from "./components/SecurityPackView";
+import { ShowcasePage } from "./components/ShowcasePage";
 import { StatusBadge } from "./components/StatusBadge";
 import {
   TestAgentView,
@@ -86,7 +88,18 @@ import type {
 type AppMode = "build" | "test";
 type TabId = "tester" | "assertions" | "trace" | "security" | "plugins" | "baseline" | "history";
 
+type AppPage = "app" | "showcase" | "login";
+
+function readInitialPage(): AppPage {
+  if (typeof window === "undefined") return "app";
+  const hash = window.location.hash || "";
+  if (hash.startsWith("#/showcase")) return "showcase";
+  if (hash.startsWith("#/login")) return "login";
+  return "app";
+}
+
 export function App() {
+  const [page, setPage] = useState<AppPage>(() => readInitialPage());
   const [appMode, setAppMode] = useState<AppMode>("test");
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [report, setReport] = useState<SuiteReport | null>(null);
@@ -127,6 +140,32 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.polarity = polarity;
   }, [polarity]);
+
+  const navigatePage = useCallback((next: AppPage) => {
+    setPage(next);
+    if (typeof window !== "undefined") {
+      window.location.hash = next === "app" ? "#/app" : `#/${next}`;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    // Handle OAuth2 callback redirect: /#/app?session=ag_...
+    const hash = window.location.hash || "";
+    const qIdx = hash.indexOf("?");
+    if (qIdx >= 0) {
+      const params = new URLSearchParams(hash.slice(qIdx + 1));
+      const sessionToken = params.get("session");
+      if (sessionToken && sessionToken.startsWith("ag_")) {
+        setStoredAuthToken(sessionToken);
+        window.history.replaceState(null, "", "#/app");
+        setPage("app");
+      }
+    }
+    const onHash = () => setPage(readInitialPage());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   const loadWorkspaceSnapshot = useCallback(async () => {
     try {
@@ -433,6 +472,39 @@ export function App() {
     )
     : null;
 
+  if (page === "showcase") {
+    return (
+      <ShowcasePage
+        polarity={polarity}
+        signedInName={currentUser ? currentUser.name.split(" ")[0] : null}
+        onTogglePolarity={() => setPolarity((p) => (p === "light" ? "dark" : "light"))}
+        onOpenApp={() => navigatePage("app")}
+        onOpenLogin={() => navigatePage("login")}
+      />
+    );
+  }
+
+  if (page === "login") {
+    return (
+      <LoginPage
+        onAuthenticated={(session) => {
+          setStoredAuthToken(session.token);
+          setCurrentUser(session.user);
+          setAccountWorkspaces(session.workspaces);
+          const firstWsId = session.workspaces[0]?.id ?? "";
+          setActiveWorkspaceId(firstWsId);
+          if (firstWsId) void syncServerWorkspaceEnvs(firstWsId);
+          setAuthNeeded(false);
+          setStatusNote(`Signed in as ${session.user.name}.`);
+          navigatePage("app");
+          void loadWorkspaceSnapshot();
+        }}
+        onBackToShowcase={() => navigatePage("showcase")}
+        onSkipToApp={() => navigatePage("app")}
+      />
+    );
+  }
+
   return (
     <div className="app-shell">
       <header className="top-bar">
@@ -520,7 +592,14 @@ export function App() {
           <button
             type="button"
             className="btn btn-rail"
-            onClick={() => setAccountOpen(true)}
+            onClick={() => navigatePage("showcase")}
+          >
+            <span>Showcase</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-rail"
+            onClick={() => (currentUser ? setAccountOpen(true) : navigatePage("login"))}
           >
             <User size={14} aria-hidden="true" />
             <span>{currentUser ? currentUser.name.split(" ")[0] : "Sign In"}</span>

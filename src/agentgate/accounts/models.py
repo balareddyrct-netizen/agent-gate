@@ -39,6 +39,8 @@ class UserPublic(BaseModel):
     id: str
     email: str
     name: str
+    phone: str | None = None
+    auth_provider: str = "password"
     role: str = "member"
     created_at: str = ""
 

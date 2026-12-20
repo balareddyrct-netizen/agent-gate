@@ -21,7 +21,14 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from agentgate import __version__
-from agentgate.accounts import AccountStore, UserPublic
+from agentgate.accounts import (
+    AccountStore,
+    OAuthService,
+    OtpManager,
+    RateLimiter,
+    RateLimitExceededError,
+    UserPublic,
+)
 from agentgate.builder import (
     BUILTIN_STUDIO_TOOLS,
     StudioAgentAdapter,
@@ -116,6 +123,9 @@ class UIState:
         self._history = RunHistoryStore(hist_path)
         self._studio = StudioStore(hist_path.parent / "studio", seed_defaults=True)
         self._accounts = AccountStore(hist_path.parent / "accounts")
+        self._rate_limiter = RateLimiter()
+        self._otp = OtpManager()
+        self._oauth = OAuthService()
         if self.latest_report is None and self.persist_history:
             entries = self._history.list_runs()
             if entries:
@@ -518,6 +528,12 @@ def _make_handler(
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+            if self.headers.get("X-Forwarded-Proto", "").lower() == "https":
+                self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+            if self.headers.get("X-Forwarded-Proto", "").lower() == "https":
+                self.send_header(
+                    "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+                )
             if is_html:
                 self.send_header(
                     "Content-Security-Policy",
@@ -589,6 +605,41 @@ def _make_handler(
                     return
                 if path == "/api/readyz":
                     self._send_json(200, state.get_readiness())
+                    return
+                if path == "/api/auth/providers":
+                    self._send_json(200, state._oauth.provider_status())
+                    return
+                if path.startswith("/api/auth/oauth/") and path.endswith("/start"):
+                    provider = (
+                        path.removeprefix("/api/auth/oauth/").removesuffix("/start").strip("/")
+                    )
+                    proto = self.headers.get("X-Forwarded-Proto", "http")
+                    host_hdr = self.headers.get("Host", "127.0.0.1:8420")
+                    redirect_uri = f"{proto}://{host_hdr}/api/auth/oauth/{provider}/callback"
+                    data = state._oauth.create_auth_url(provider, redirect_uri)
+                    self._send_json(200, data)
+                    return
+                if path.startswith("/api/auth/oauth/") and path.endswith("/callback"):
+                    provider = (
+                        path.removeprefix("/api/auth/oauth/").removesuffix("/callback").strip("/")
+                    )
+                    qs = parse_qs(parsed.query)
+                    code = qs.get("code", [""])[0]
+                    oauth_state = qs.get("state", [""])[0]
+                    proto = self.headers.get("X-Forwarded-Proto", "http")
+                    host_hdr = self.headers.get("Host", "127.0.0.1:8420")
+                    redirect_uri = f"{proto}://{host_hdr}/api/auth/oauth/{provider}/callback"
+                    profile = state._oauth.exchange_code(provider, code, oauth_state, redirect_uri)
+                    session = state._accounts.login_or_create_external(
+                        provider=provider,
+                        email=profile["email"],
+                        name=profile["name"],
+                    )
+                    tok = str(session["token"])
+                    self.send_response(302)
+                    self.send_header("Location", f"/#/app?session={tok}")
+                    self._write_security_headers()
+                    self.end_headers()
                     return
                 if path.startswith("/api/"):
                     if not self._require_auth():
@@ -665,8 +716,7 @@ def _make_handler(
                         user = state.resolve_user(self.headers.get("Authorization"))
                         uid = user.id if user is not None else None
                         wss = [
-                            w.model_dump(mode="json")
-                            for w in state._accounts.list_workspaces(uid)
+                            w.model_dump(mode="json") for w in state._accounts.list_workspaces(uid)
                         ]
                         self._send_json(200, {"workspaces": wss})
                         return
@@ -753,10 +803,20 @@ def _make_handler(
             parsed = urlparse(self.path)
             path = parsed.path
             try:
-                # Public account auth endpoints (register/login/logout).
-                if path in ("/api/auth/register", "/api/auth/login", "/api/auth/logout"):
+                # Public account auth endpoints (register/login/logout/otp) with rate limits.
+                client_ip = self.client_address[0] if self.client_address else "unknown"
+                if path in (
+                    "/api/auth/register",
+                    "/api/auth/login",
+                    "/api/auth/logout",
+                    "/api/auth/otp/send",
+                    "/api/auth/otp/verify",
+                ):
                     payload = self._read_json_body()
                     if path == "/api/auth/register":
+                        state._rate_limiter.check(
+                            f"register:{client_ip}", max_requests=10, window_seconds=60.0
+                        )
                         result = state._accounts.register(
                             email=str(payload.get("email") or ""),
                             name=str(payload.get("name") or ""),
@@ -765,11 +825,43 @@ def _make_handler(
                         self._send_json(200, result)
                         return
                     if path == "/api/auth/login":
+                        state._rate_limiter.check(
+                            f"login:{client_ip}", max_requests=15, window_seconds=60.0
+                        )
                         result = state._accounts.login(
                             email=str(payload.get("email") or ""),
                             password=str(payload.get("password") or ""),
                         )
                         self._send_json(200, result)
+                        return
+                    if path == "/api/auth/otp/send":
+                        channel = str(payload.get("channel") or "email")
+                        target = str(payload.get("target") or "")
+                        state._rate_limiter.check(
+                            f"otp_send:{client_ip}:{target.lower()}",
+                            max_requests=5,
+                            window_seconds=60.0,
+                        )
+                        otp_res = state._otp.issue(channel, target)
+                        self._send_json(200, otp_res)
+                        return
+                    if path == "/api/auth/otp/verify":
+                        channel = str(payload.get("channel") or "email")
+                        target = str(payload.get("target") or "")
+                        code = str(payload.get("code") or "")
+                        state._rate_limiter.check(
+                            f"otp_verify:{client_ip}:{target.lower()}",
+                            max_requests=10,
+                            window_seconds=60.0,
+                        )
+                        state._otp.verify(channel, target, code)
+                        session = state._accounts.login_or_create_external(
+                            provider=f"{channel}_otp",
+                            email=target if channel == "email" else None,
+                            phone=target if channel == "phone" else None,
+                            name=str(payload.get("name") or "") or None,
+                        )
+                        self._send_json(200, session)
                         return
                     raw_tok = state.extract_bearer(self.headers.get("Authorization"))
                     revoked = state._accounts.logout(raw_tok)
@@ -828,6 +920,12 @@ def _make_handler(
                     self.wfile.write(html_bytes)
                     return
                 self._send_json(404, {"error": f"Unknown API route: {path}"})
+            except RateLimitExceededError as exc:
+                self._send_json(
+                    429,
+                    {"error": str(exc)},
+                    extra_headers={"Retry-After": str(exc.retry_after_seconds)},
+                )
             except _PayloadTooLargeError as exc:
                 self._send_json(
                     413,
@@ -865,7 +963,9 @@ def _make_handler(
                 if path.startswith("/api/workspaces/") and "/environments/" in path:
                     rest = path.removeprefix("/api/workspaces/")
                     ws_id, env_id = rest.split("/environments/", 1)
-                    deleted = state._accounts.delete_environment(ws_id.strip("/"), env_id.strip("/"))
+                    deleted = state._accounts.delete_environment(
+                        ws_id.strip("/"), env_id.strip("/")
+                    )
                     self._send_json(200 if deleted else 404, {"deleted": deleted})
                     return
                 if path.startswith("/api/workspaces/"):
