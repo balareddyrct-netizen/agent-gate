@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agentgate-studio"
-version = "0.1.0"
+version = "0.1.1"
 description = "CI policy, budget, trace, and prompt-injection security gate for AI agents."
 readme = "README.md"
 requires-python = ">=3.11"

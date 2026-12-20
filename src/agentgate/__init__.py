@@ -10,7 +10,7 @@ from agentgate.trace.collector import (
 )
 from agentgate.trace.sdk_wrappers import record_sdk_response, wrap_anthropic, wrap_openai
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 __all__ = [
     "AdapterError",
