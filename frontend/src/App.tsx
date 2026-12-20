@@ -8,6 +8,7 @@ import {
   History,
   Lock,
   Play,
+  Send,
   Shield,
   SlidersHorizontal,
   Terminal,
@@ -22,14 +23,17 @@ import {
   fetchScenarioYaml,
   fetchWorkspace,
   loadHistoryRun,
+  runAdhocTest,
   saveBaselineFromReport,
   setStoredAuthToken,
+  type AdhocTestPayload,
 } from "./api/client";
 import { AssertionsView } from "./components/AssertionsView";
 import { BaselineAndYamlView } from "./components/BaselineAndYamlView";
 import { HistoryView } from "./components/HistoryView";
 import { SecurityPackView } from "./components/SecurityPackView";
 import { StatusBadge } from "./components/StatusBadge";
+import { TestAgentView } from "./components/TestAgentView";
 import { TraceWaterfallView } from "./components/TraceWaterfallView";
 import type {
   CacheMode,
@@ -39,7 +43,7 @@ import type {
   WorkspaceSnapshot,
 } from "./types/agentgate";
 
-type TabId = "assertions" | "trace" | "security" | "baseline" | "history";
+type TabId = "tester" | "assertions" | "trace" | "security" | "baseline" | "history";
 
 export function App() {
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
@@ -146,6 +150,37 @@ export function App() {
         setAuthNeeded(true);
       } else {
         setErrorMsg(err instanceof Error ? err.message : "Execution failed");
+      }
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  const handleAdhocTest = async (payload: AdhocTestPayload) => {
+    setErrorMsg("");
+    setStatusNote("");
+    setIsRunning(true);
+    try {
+      const nextReport = await runAdhocTest(payload);
+      setReport(nextReport);
+      if (nextReport.scenarios[0]) {
+        setSelectedScenarioName(nextReport.scenarios[0].scenario_name);
+      }
+      setStatusNote(
+        `Completed test "${payload.name}" (${nextReport.total_runs} runs, ${nextReport.passed ? "PASSED" : "FAILED"
+        }).`
+      );
+      try {
+        const hist = await fetchHistory();
+        setHistoryEntries(hist.runs);
+      } catch {
+        // non-fatal history refresh failure
+      }
+    } catch (err: unknown) {
+      if (err instanceof AuthRequiredError) {
+        setAuthNeeded(true);
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : "Test execution failed");
       }
     } finally {
       setIsRunning(false);
@@ -551,7 +586,14 @@ export function App() {
             role="tablist"
             aria-label="AgentGate inspection views"
             onKeyDown={(e) => {
-              const order: TabId[] = ["assertions", "trace", "security", "baseline", "history"];
+              const order: TabId[] = [
+                "tester",
+                "assertions",
+                "trace",
+                "security",
+                "baseline",
+                "history",
+              ];
               const idx = order.indexOf(activeTab);
               let nextIdx = -1;
               if (e.key === "ArrowRight") nextIdx = (idx + 1) % order.length;
@@ -566,6 +608,17 @@ export function App() {
               }
             }}
           >
+            <button
+              type="button"
+              role="tab"
+              className="tab-btn"
+              tabIndex={activeTab === "tester" ? 0 : -1}
+              aria-selected={activeTab === "tester"}
+              onClick={() => setActiveTab("tester")}
+            >
+              <Send size={14} aria-hidden="true" />
+              <span>Test Agent</span>
+            </button>
             <button
               type="button"
               role="tab"
@@ -656,6 +709,15 @@ export function App() {
                 <span>Run {selectedMeta.name}</span>
               </button>
             </div>
+          ) : null}
+
+          {activeTab === "tester" ? (
+            <TestAgentView
+              isRunning={isRunning}
+              lastResult={report}
+              onRunTest={handleAdhocTest}
+              onOpenTraceTab={() => setActiveTab("trace")}
+            />
           ) : null}
 
           {activeTab === "assertions" ? (

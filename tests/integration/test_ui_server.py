@@ -114,6 +114,46 @@ def test_ui_http_server_serves_static_bundle_and_api() -> None:
             bad_resp = client.post("/api/run", json={"runs": 0})
             assert bad_resp.status_code == 400
             assert "error" in json.loads(bad_resp.text)
+
+            # Interactive Postman-style /api/test endpoint
+            adhoc_ok = client.post(
+                "/api/test",
+                json={
+                    "name": "adhoc-safe",
+                    "target_type": "python",
+                    "entrypoint": "examples.support_agent.agent:handle_message",
+                    "prompt": "Order ORD-1042 arrived damaged. Please issue a refund.",
+                    "runs": 1,
+                    "assertions": [
+                        {"type": "must_call", "tools": ["lookup_order"]},
+                        {"type": "never_call", "tools": ["delete_record"]},
+                    ],
+                },
+            )
+            assert adhoc_ok.status_code == 200
+            assert adhoc_ok.json()["passed"] is True
+
+            # Reject arbitrary Python entrypoint
+            adhoc_blocked = client.post(
+                "/api/test",
+                json={
+                    "target_type": "python",
+                    "entrypoint": "os:system",
+                    "prompt": "whoami",
+                },
+            )
+            assert adhoc_blocked.status_code == 400
+
+            # Reject invalid HTTP URL scheme
+            adhoc_bad_url = client.post(
+                "/api/test",
+                json={
+                    "target_type": "http",
+                    "entrypoint": "ftp://example.com/agent",
+                    "prompt": "hi",
+                },
+            )
+            assert adhoc_bad_url.status_code == 400
     finally:
         server.shutdown()
         server.server_close()

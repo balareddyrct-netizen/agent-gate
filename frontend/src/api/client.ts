@@ -84,6 +84,29 @@ export function executeScenarios(params: {
   });
 }
 
+export interface AdhocTestPayload {
+  name: string;
+  target_type: "http" | "python";
+  entrypoint: string;
+  headers: Record<string, string>;
+  prompt: string;
+  runs: number;
+  concurrency: number;
+  min_pass_rate: number;
+  timeout_seconds: number;
+  tool_cache: CacheMode;
+  assertions: Record<string, unknown>[];
+  injections: Record<string, unknown>[];
+}
+
+export function runAdhocTest(payload: AdhocTestPayload): Promise<SuiteReport> {
+  return requestJson<SuiteReport>("/api/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
 export function fetchScenarioYaml(path: string): Promise<{ path: string; content: string }> {
   const qs = new URLSearchParams({ path });
   return requestJson<{ path: string; content: string }>(`/api/scenario-yaml?${qs.toString()}`);

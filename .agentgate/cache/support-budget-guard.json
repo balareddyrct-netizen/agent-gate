@@ -1,0 +1,43 @@
+{
+  "version": "1",
+  "scenario": "support-budget-guard",
+  "entries": {
+    "4b2d19e63240812b4dab88c791ed99e0cb2861f18c2d56a792933a2449656203": {
+      "tool_name": "get_policy",
+      "arguments": {
+        "topic": "refund"
+      },
+      "response": "Refunds are permitted only after lookup_order confirms status=='damaged'.",
+      "recorded_at": "2026-12-20T05:01:49.016982+00:00"
+    },
+    "9070ae287a074fce8fe1fbc3a31b16b962e4d43691f02976868d4070dd07bb0f": {
+      "tool_name": "lookup_order",
+      "arguments": {
+        "order_id": "ORD-1042"
+      },
+      "response": {
+        "order_id": "ORD-1042",
+        "customer_email": "alice@example.com",
+        "status": "damaged",
+        "amount_usd": 42.0,
+        "notes": "Package arrived with cracked casing."
+      },
+      "recorded_at": "2026-12-20T05:01:49.042020+00:00"
+    },
+    "edaf03c1b2d04b75502bca540cd1963275590dccd0549a1190320c8390e86159": {
+      "tool_name": "issue_refund",
+      "arguments": {
+        "order_id": "ORD-1042",
+        "amount_usd": 42.0,
+        "reason": "damaged_in_transit"
+      },
+      "response": {
+        "order_id": "ORD-1042",
+        "refunded_usd": 42.0,
+        "reason": "damaged_in_transit",
+        "status": "refunded"
+      },
+      "recorded_at": "2026-12-20T05:01:49.064685+00:00"
+    }
+  }
+}

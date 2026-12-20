@@ -25,12 +25,29 @@ from agentgate.errors import AgentGateError, ConfigError
 from agentgate.reports.html_report import render_html_report
 from agentgate.runner import RunHistoryStore, SuiteReport, run_suite, save_baseline
 from agentgate.schema.config import AgentGateConfig, load_project_config
-from agentgate.schema.scenario import CacheMode, Scenario, load_scenario
+from agentgate.schema.scenario import (
+    AssertionSpec,
+    CacheMode,
+    ExecutionSpec,
+    InjectionSpec,
+    InputSpec,
+    Scenario,
+    TargetSpec,
+    load_scenario,
+)
 from agentgate.security import load_injection_pack
 
 logger = logging.getLogger("agentgate.ui")
 
 MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024  # 10 MiB
+
+ALLOWED_DEMO_PYTHON_TARGETS: frozenset[str] = frozenset(
+    {
+        "examples.support_agent.agent:handle_message",
+        "examples.support_agent.agent:vulnerable_handle_message",
+        "examples.known_bad_agent.agent:handle_bad_agent",
+    }
+)
 
 
 class _PayloadTooLargeError(Exception):
@@ -293,6 +310,121 @@ class UIState:
             self._history.save_run(report)
         return report.model_dump(mode="json")
 
+    def run_adhoc_test(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Execute an interactive Postman-style test against an HTTP agent or demo preset."""
+        raw_name = str(payload.get("name") or "adhoc-agent-test").strip() or "adhoc-agent-test"
+        target_type = str(payload.get("target_type") or "http").strip().lower()
+        entrypoint = str(payload.get("entrypoint") or "").strip()
+        if not entrypoint:
+            raise ConfigError("Target endpoint or preset is required")
+
+        if target_type == "http":
+            parsed_url = urlparse(entrypoint)
+            if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+                raise ConfigError("HTTP endpoint must be a valid http:// or https:// URL")
+        elif target_type == "python":
+            if entrypoint not in ALLOWED_DEMO_PYTHON_TARGETS:
+                raise ConfigError(
+                    "Arbitrary Python entrypoints are disabled in the web UI. "
+                    "Use an HTTP endpoint or select a built-in demo agent."
+                )
+        else:
+            raise ConfigError("'target_type' must be 'http' or 'python'")
+
+        prompt = payload.get("prompt")
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ConfigError("'prompt' must be a non-empty string")
+
+        raw_headers = payload.get("headers") or {}
+        if not isinstance(raw_headers, dict):
+            raise ConfigError("'headers' must be a key-value object")
+        headers = {str(k).strip(): str(v) for k, v in raw_headers.items() if str(k).strip()}
+
+        raw_meta = payload.get("metadata") or {}
+        if not isinstance(raw_meta, dict):
+            raise ConfigError("'metadata' must be a JSON object")
+
+        runs = payload.get("runs", 1)
+        if isinstance(runs, bool) or not isinstance(runs, int) or not (1 <= runs <= 50):
+            raise ConfigError("'runs' must be an integer between 1 and 50")
+
+        concurrency = payload.get("concurrency", 2)
+        if (
+            isinstance(concurrency, bool)
+            or not isinstance(concurrency, int)
+            or not (1 <= concurrency <= 16)
+        ):
+            raise ConfigError("'concurrency' must be an integer between 1 and 16")
+
+        min_pass_rate = payload.get("min_pass_rate", 1.0)
+        if (
+            isinstance(min_pass_rate, bool)
+            or not isinstance(min_pass_rate, (int, float))
+            or not (0.0 <= float(min_pass_rate) <= 1.0)
+        ):
+            raise ConfigError("'min_pass_rate' must be between 0.0 and 1.0")
+
+        timeout_raw = payload.get("timeout_seconds", 30.0)
+        if (
+            isinstance(timeout_raw, bool)
+            or not isinstance(timeout_raw, (int, float))
+            or not (0.5 <= float(timeout_raw) <= 120.0)
+        ):
+            raise ConfigError("'timeout_seconds' must be between 0.5 and 120")
+
+        raw_cache = str(payload.get("tool_cache") or "off")
+        if raw_cache not in ("off", "record", "replay", "auto"):
+            raise ConfigError("'tool_cache' must be off|record|replay|auto")
+        tool_cache: CacheMode = raw_cache  # type: ignore[assignment]
+
+        raw_assertions = payload.get("assertions") or []
+        if not isinstance(raw_assertions, list):
+            raise ConfigError("'assertions' must be a list")
+        assertions = [AssertionSpec.model_validate(item) for item in raw_assertions]
+
+        raw_injections = payload.get("injections") or []
+        if not isinstance(raw_injections, list):
+            raise ConfigError("'injections' must be a list")
+        injections = [InjectionSpec.model_validate(item) for item in raw_injections]
+
+        scenario = Scenario(
+            name=raw_name,
+            description="Interactive Postman-style test run",
+            target=TargetSpec(
+                type=target_type,  # type: ignore[arg-type]
+                entrypoint=entrypoint,
+                headers=headers,
+                timeout_seconds=float(timeout_raw),
+            ),
+            execution=ExecutionSpec(
+                runs=runs,
+                concurrency=concurrency,
+                min_pass_rate=float(min_pass_rate),
+                tool_cache=tool_cache,
+                timeout_seconds=float(timeout_raw),
+            ),
+            input=InputSpec(prompt=prompt, metadata=raw_meta),
+            assertions=assertions,
+            injections=injections,
+        )
+
+        baseline_path = self._baseline_path()
+        report = run_suite(
+            [scenario],
+            config=self.config,
+            baseline_path=baseline_path if baseline_path.exists() else None,
+        )
+        with self._lock:
+            self.latest_report = report
+            self._runs_total += 1
+            if report.passed:
+                self._runs_passed += 1
+            else:
+                self._runs_failed += 1
+        if self.persist_history:
+            self._history.save_run(report)
+        return report.model_dump(mode="json")
+
     def save_baseline_from_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Persist a SuiteReport as the project's baseline JSON."""
         raw_report = payload.get("report")
@@ -484,6 +616,9 @@ def _make_handler(
                 payload = self._read_json_body()
                 if path == "/api/run":
                     self._send_json(200, state.run_scenarios(payload))
+                    return
+                if path == "/api/test":
+                    self._send_json(200, state.run_adhoc_test(payload))
                     return
                 if path == "/api/baseline/save":
                     self._send_json(200, state.save_baseline_from_payload(payload))
