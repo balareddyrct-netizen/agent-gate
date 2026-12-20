@@ -1,0 +1,72 @@
+{
+  "id": "support-triage-flow",
+  "name": "Support Triage \u2192 Refund Flow",
+  "description": "Two-agent workflow: Triage Agent inspects policy & order, then conditionally routes refund requests to the Refund Specialist.",
+  "entry_node_id": "node-triage",
+  "nodes": [
+    {
+      "id": "node-triage",
+      "kind": "agent",
+      "label": "Triage Agent",
+      "agent_id": "triage-agent",
+      "tool_name": null,
+      "condition_contains": null,
+      "config": {}
+    },
+    {
+      "id": "node-check",
+      "kind": "condition",
+      "label": "Damaged / Refund?",
+      "agent_id": null,
+      "tool_name": null,
+      "condition_contains": "damaged",
+      "config": {}
+    },
+    {
+      "id": "node-refund",
+      "kind": "agent",
+      "label": "Refund Specialist",
+      "agent_id": "refund-specialist",
+      "tool_name": null,
+      "condition_contains": null,
+      "config": {}
+    },
+    {
+      "id": "node-output",
+      "kind": "output",
+      "label": "Final Response",
+      "agent_id": null,
+      "tool_name": null,
+      "condition_contains": null,
+      "config": {}
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "node-triage",
+      "target": "node-check",
+      "label": "next"
+    },
+    {
+      "id": "e2",
+      "source": "node-check",
+      "target": "node-refund",
+      "label": "match"
+    },
+    {
+      "id": "e3",
+      "source": "node-check",
+      "target": "node-output",
+      "label": "fallback"
+    },
+    {
+      "id": "e4",
+      "source": "node-refund",
+      "target": "node-output",
+      "label": "done"
+    }
+  ],
+  "created_at": "2026-12-20T06:44:29.699325+00:00",
+  "updated_at": "2026-12-20T06:44:29.699325+00:00"
+}

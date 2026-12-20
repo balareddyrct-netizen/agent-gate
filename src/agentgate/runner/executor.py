@@ -272,6 +272,7 @@ def run_scenario(
     registry: AssertionRegistry | None = None,
     cache_mode_override: CacheMode | None = None,
     runs_override: int | None = None,
+    adapter_override: AgentAdapter | None = None,
 ) -> ScenarioReport:
     """Execute a single scenario across N parallel runs and aggregate metrics."""
     cfg = config or AgentGateConfig()
@@ -286,7 +287,7 @@ def run_scenario(
         )
 
     validate_assertion_specs(scenario.assertions, registry=reg)
-    adapter = resolve_adapter(scenario.target)
+    adapter = adapter_override if adapter_override is not None else resolve_adapter(scenario.target)
     jobs = _expand_jobs(scenario)
 
     effective_cache_mode: CacheMode = cache_mode_override or scenario.execution.tool_cache
@@ -423,6 +424,7 @@ def run_suite(
     cache_mode_override: CacheMode | None = None,
     runs_override: int | None = None,
     baseline_path: Path | None = None,
+    adapter_override: AgentAdapter | None = None,
 ) -> SuiteReport:
     """Run all scenarios, optionally compare with a baseline, and compute CI exit code."""
     cfg = config or AgentGateConfig()
@@ -439,6 +441,7 @@ def run_suite(
             registry=reg,
             cache_mode_override=cache_mode_override,
             runs_override=runs_override,
+            adapter_override=adapter_override,
         )
         for scenario in scenarios
     ]

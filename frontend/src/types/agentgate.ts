@@ -180,6 +180,51 @@ export interface HistoryEntry {
   total_cost_usd: number;
 }
 
+export type AgentProvider = "mock" | "openrouter" | "openai";
+export type WorkflowNodeKind = "agent" | "tool" | "condition" | "output";
+
+export interface AgentDefinition {
+  id: string;
+  name: string;
+  role: string;
+  system_prompt: string;
+  provider: AgentProvider;
+  model: string;
+  temperature: number;
+  tools: string[];
+  guardrails: string[];
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface WorkflowNode {
+  id: string;
+  kind: WorkflowNodeKind;
+  label: string;
+  agent_id?: string | null;
+  tool_name?: string | null;
+  condition_contains?: string | null;
+  config?: Record<string, unknown>;
+}
+
+export interface WorkflowEdge {
+  id: string;
+  source: string;
+  target: string;
+  label: string;
+}
+
+export interface WorkflowDefinition {
+  id: string;
+  name: string;
+  description: string;
+  entry_node_id: string;
+  nodes: WorkflowNode[];
+  edges: WorkflowEdge[];
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface WorkspaceSnapshot {
   project: string;
   version: string;
@@ -189,5 +234,8 @@ export interface WorkspaceSnapshot {
   scenarios: ScenarioSummary[];
   injection_pack: InjectionPackItem[];
   history?: HistoryEntry[];
+  studio_tools?: string[];
+  studio_agents?: AgentDefinition[];
+  studio_workflows?: WorkflowDefinition[];
   latest_report: SuiteReport | null;
 }

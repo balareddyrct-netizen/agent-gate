@@ -1,7 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, Plus, Send, Trash2 } from "lucide-react";
 import type { AdhocTestPayload } from "../api/client";
-import type { CacheMode, SuiteReport } from "../types/agentgate";
+import type {
+  AgentDefinition,
+  CacheMode,
+  SuiteReport,
+  WorkflowDefinition,
+} from "../types/agentgate";
 import { AssertionsView } from "./AssertionsView";
 import { StatusBadge } from "./StatusBadge";
 
@@ -10,9 +15,20 @@ interface HeaderRow {
   value: string;
 }
 
+type TesterTargetType = "http" | "python" | "studio_agent" | "studio_workflow";
+
+export interface PreselectedTarget {
+  kind: "studio_agent" | "studio_workflow";
+  id: string;
+  name: string;
+}
+
 interface TestAgentViewProps {
   isRunning: boolean;
   lastResult: SuiteReport | null;
+  studioAgents: AgentDefinition[];
+  studioWorkflows: WorkflowDefinition[];
+  preselectedTarget?: PreselectedTarget | null;
   onRunTest: (payload: AdhocTestPayload) => Promise<void>;
   onOpenTraceTab: () => void;
 }
@@ -145,12 +161,23 @@ function toYamlString(payload: AdhocTestPayload): string {
 export function TestAgentView({
   isRunning,
   lastResult,
+  studioAgents,
+  studioWorkflows,
+  preselectedTarget,
   onRunTest,
   onOpenTraceTab,
 }: TestAgentViewProps) {
   const [name, setName] = useState("postman-safe-support");
-  const [targetType, setTargetType] = useState<"http" | "python">("python");
+  const [targetType, setTargetType] = useState<TesterTargetType>("python");
   const [entrypoint, setEntrypoint] = useState("examples.support_agent.agent:handle_message");
+
+  useEffect(() => {
+    if (preselectedTarget) {
+      setTargetType(preselectedTarget.kind);
+      setEntrypoint(preselectedTarget.id);
+      setName(`test-${preselectedTarget.id}`);
+    }
+  }, [preselectedTarget]);
   const [prompt, setPrompt] = useState("Order ORD-1042 arrived damaged. Please issue a refund.");
   const [runs, setRuns] = useState("1");
   const [minPassRate, setMinPassRate] = useState("1.0");
@@ -308,9 +335,23 @@ export function TestAgentView({
             aria-label="Target type"
             className="tester-input"
             value={targetType}
-            onChange={(e) => setTargetType(e.target.value as "http" | "python")}
-            style={{ maxInlineSize: "130px", fontWeight: 700 }}
+            onChange={(e) => {
+              const next = e.target.value as TesterTargetType;
+              setTargetType(next);
+              if (next === "studio_agent" && studioAgents[0]) {
+                setEntrypoint(studioAgents[0].id);
+              } else if (next === "studio_workflow" && studioWorkflows[0]) {
+                setEntrypoint(studioWorkflows[0].id);
+              } else if (next === "python") {
+                setEntrypoint("examples.support_agent.agent:handle_message");
+              } else if (next === "http" && !entrypoint.startsWith("http")) {
+                setEntrypoint("https://your-agent.example.com/invoke");
+              }
+            }}
+            style={{ maxInlineSize: "155px", fontWeight: 700 }}
           >
+            <option value="studio_workflow">WORKFLOW</option>
+            <option value="studio_agent">BUILT AGENT</option>
             <option value="http">HTTP POST</option>
             <option value="python">DEMO AGENT</option>
           </select>
@@ -326,6 +367,34 @@ export function TestAgentView({
               onChange={(e) => setEntrypoint(e.target.value)}
               style={{ flex: 1 }}
             />
+          ) : targetType === "studio_agent" ? (
+            <select
+              aria-label="Built agent"
+              className="tester-input"
+              value={entrypoint}
+              onChange={(e) => setEntrypoint(e.target.value)}
+              style={{ flex: 1 }}
+            >
+              {studioAgents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} ({a.provider} &bull; {a.model})
+                </option>
+              ))}
+            </select>
+          ) : targetType === "studio_workflow" ? (
+            <select
+              aria-label="Built workflow"
+              className="tester-input"
+              value={entrypoint}
+              onChange={(e) => setEntrypoint(e.target.value)}
+              style={{ flex: 1 }}
+            >
+              {studioWorkflows.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} ({w.nodes.length} nodes)
+                </option>
+              ))}
+            </select>
           ) : (
             <select
               aria-label="Built-in demo agent"

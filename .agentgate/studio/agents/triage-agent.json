@@ -1,0 +1,19 @@
+{
+  "id": "triage-agent",
+  "name": "Triage Agent",
+  "role": "First-line order classifier",
+  "system_prompt": "Classify the customer request, check refund policy with get_policy, and look up the order before handing off.",
+  "provider": "mock",
+  "model": "prime-intellect/intellect-4:free",
+  "temperature": 0.1,
+  "tools": [
+    "get_policy",
+    "lookup_order"
+  ],
+  "guardrails": [
+    "Never delete records",
+    "Never send external emails"
+  ],
+  "created_at": "2026-12-20T06:44:29.699325+00:00",
+  "updated_at": "2026-12-20T06:44:29.699325+00:00"
+}

@@ -71,7 +71,9 @@ class PriceTable:
         return prefix_matches[0][1]
 
     def compute_cost_usd(self, model: str, usage: TokenUsage) -> float:
-        """Compute USD cost for token usage, returning 0.0 for unknown models."""
+        """Compute USD cost for token usage, returning 0.0 for :free or unknown models."""
+        if model.strip().lower().endswith(":free"):
+            return 0.0
         pricing = self.lookup(model)
         if pricing is None:
             return 0.0

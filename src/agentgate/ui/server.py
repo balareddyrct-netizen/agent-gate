@@ -21,6 +21,12 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from agentgate import __version__
+from agentgate.builder import (
+    BUILTIN_STUDIO_TOOLS,
+    StudioAgentAdapter,
+    StudioStore,
+    StudioWorkflowAdapter,
+)
 from agentgate.errors import AgentGateError, ConfigError
 from agentgate.reports.html_report import render_html_report
 from agentgate.runner import RunHistoryStore, SuiteReport, run_suite, save_baseline
@@ -107,6 +113,7 @@ class UIState:
         if not hist_path.is_absolute():
             hist_path = self.workspace_root / hist_path
         self._history = RunHistoryStore(hist_path)
+        self._studio = StudioStore(hist_path.parent / "studio", seed_defaults=True)
         if self.latest_report is None and self.persist_history:
             entries = self._history.list_runs()
             if entries:
@@ -242,6 +249,9 @@ class UIState:
             "scenarios": summaries,
             "injection_pack": pack_items,
             "history": history_entries,
+            "studio_tools": list(BUILTIN_STUDIO_TOOLS),
+            "studio_agents": [a.model_dump(mode="json") for a in self._studio.list_agents()],
+            "studio_workflows": [w.model_dump(mode="json") for w in self._studio.list_workflows()],
             "latest_report": report_data,
         }
 
@@ -318,6 +328,8 @@ class UIState:
         if not entrypoint:
             raise ConfigError("Target endpoint or preset is required")
 
+        adapter_override: Any = None
+        target_spec_type: str = target_type
         if target_type == "http":
             parsed_url = urlparse(entrypoint)
             if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
@@ -328,8 +340,18 @@ class UIState:
                     "Arbitrary Python entrypoints are disabled in the web UI. "
                     "Use an HTTP endpoint or select a built-in demo agent."
                 )
+        elif target_type == "studio_agent":
+            agent_def = self._studio.get_agent(entrypoint)
+            adapter_override = StudioAgentAdapter(agent_def)
+            target_spec_type = "python"
+        elif target_type == "studio_workflow":
+            wf_def = self._studio.get_workflow(entrypoint)
+            adapter_override = StudioWorkflowAdapter(wf_def, self._studio)
+            target_spec_type = "python"
         else:
-            raise ConfigError("'target_type' must be 'http' or 'python'")
+            raise ConfigError(
+                "'target_type' must be 'http', 'python', 'studio_agent', or 'studio_workflow'"
+            )
 
         prompt = payload.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
@@ -391,7 +413,7 @@ class UIState:
             name=raw_name,
             description="Interactive Postman-style test run",
             target=TargetSpec(
-                type=target_type,  # type: ignore[arg-type]
+                type=target_spec_type,  # type: ignore[arg-type]
                 entrypoint=entrypoint,
                 headers=headers,
                 timeout_seconds=float(timeout_raw),
@@ -413,6 +435,7 @@ class UIState:
             [scenario],
             config=self.config,
             baseline_path=baseline_path if baseline_path.exists() else None,
+            adapter_override=adapter_override,
         )
         with self._lock:
             self.latest_report = report
@@ -561,6 +584,27 @@ def _make_handler(
                     if path == "/api/workspace":
                         self._send_json(200, state.get_workspace_snapshot())
                         return
+                    if path == "/api/studio/agents":
+                        self._send_json(
+                            200,
+                            {
+                                "agents": [
+                                    a.model_dump(mode="json") for a in state._studio.list_agents()
+                                ]
+                            },
+                        )
+                        return
+                    if path == "/api/studio/workflows":
+                        self._send_json(
+                            200,
+                            {
+                                "workflows": [
+                                    w.model_dump(mode="json")
+                                    for w in state._studio.list_workflows()
+                                ]
+                            },
+                        )
+                        return
                     if path == "/api/history":
                         self._send_json(200, {"runs": state.list_history()})
                         return
@@ -620,6 +664,14 @@ def _make_handler(
                 if path == "/api/test":
                     self._send_json(200, state.run_adhoc_test(payload))
                     return
+                if path == "/api/studio/agents":
+                    saved_agent = state._studio.save_agent(payload)
+                    self._send_json(200, saved_agent.model_dump(mode="json"))
+                    return
+                if path == "/api/studio/workflows":
+                    saved_wf = state._studio.save_workflow(payload)
+                    self._send_json(200, saved_wf.model_dump(mode="json"))
+                    return
                 if path == "/api/baseline/save":
                     self._send_json(200, state.save_baseline_from_payload(payload))
                     return
@@ -647,6 +699,29 @@ def _make_handler(
                 self._send_json(400, {"error": str(exc)})
             except Exception as exc:
                 logger.exception("Unhandled error handling POST %s", path)
+                self._send_json(500, {"error": f"{type(exc).__name__}: {exc}"})
+
+        def do_DELETE(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            path = parsed.path
+            if not self._require_auth():
+                return
+            try:
+                if path.startswith("/api/studio/agents/"):
+                    agent_id = path.removeprefix("/api/studio/agents/").strip("/")
+                    deleted = state._studio.delete_agent(agent_id)
+                    self._send_json(200 if deleted else 404, {"deleted": deleted})
+                    return
+                if path.startswith("/api/studio/workflows/"):
+                    wf_id = path.removeprefix("/api/studio/workflows/").strip("/")
+                    deleted = state._studio.delete_workflow(wf_id)
+                    self._send_json(200 if deleted else 404, {"deleted": deleted})
+                    return
+                self._send_json(404, {"error": f"Unknown API route: {path}"})
+            except AgentGateError as exc:
+                self._send_json(400, {"error": str(exc)})
+            except Exception as exc:
+                logger.exception("Unhandled error handling DELETE %s", path)
                 self._send_json(500, {"error": f"{type(exc).__name__}: {exc}"})
 
         def log_message(self, format: str, *args: object) -> None:

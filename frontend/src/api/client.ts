@@ -1,4 +1,11 @@
-import type { CacheMode, HistoryEntry, SuiteReport, WorkspaceSnapshot } from "../types/agentgate";
+import type {
+  AgentDefinition,
+  CacheMode,
+  HistoryEntry,
+  SuiteReport,
+  WorkflowDefinition,
+  WorkspaceSnapshot,
+} from "../types/agentgate";
 
 const TOKEN_STORAGE_KEY = "agentgate_ui_bearer_token";
 
@@ -86,7 +93,7 @@ export function executeScenarios(params: {
 
 export interface AdhocTestPayload {
   name: string;
-  target_type: "http" | "python";
+  target_type: "http" | "python" | "studio_agent" | "studio_workflow";
   entrypoint: string;
   headers: Record<string, string>;
   prompt: string;
@@ -105,6 +112,38 @@ export function runAdhocTest(payload: AdhocTestPayload): Promise<SuiteReport> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+}
+
+export function saveStudioAgent(agent: Partial<AgentDefinition>): Promise<AgentDefinition> {
+  return requestJson<AgentDefinition>("/api/studio/agents", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(agent),
+  });
+}
+
+export function deleteStudioAgent(agentId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(
+    `/api/studio/agents/${encodeURIComponent(agentId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export function saveStudioWorkflow(
+  workflow: Partial<WorkflowDefinition>
+): Promise<WorkflowDefinition> {
+  return requestJson<WorkflowDefinition>("/api/studio/workflows", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(workflow),
+  });
+}
+
+export function deleteStudioWorkflow(workflowId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(
+    `/api/studio/workflows/${encodeURIComponent(workflowId)}`,
+    { method: "DELETE" }
+  );
 }
 
 export function fetchScenarioYaml(path: string): Promise<{ path: string; content: string }> {

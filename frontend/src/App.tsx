@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import {
   AuthRequiredError,
+  deleteStudioAgent,
+  deleteStudioWorkflow,
   executeScenarios,
   exportStandaloneHtml,
   fetchHistory,
@@ -25,29 +27,39 @@ import {
   loadHistoryRun,
   runAdhocTest,
   saveBaselineFromReport,
+  saveStudioAgent,
+  saveStudioWorkflow,
   setStoredAuthToken,
   type AdhocTestPayload,
 } from "./api/client";
 import { AssertionsView } from "./components/AssertionsView";
 import { BaselineAndYamlView } from "./components/BaselineAndYamlView";
+import { BuildStudioView } from "./components/BuildStudioView";
 import { HistoryView } from "./components/HistoryView";
 import { SecurityPackView } from "./components/SecurityPackView";
 import { StatusBadge } from "./components/StatusBadge";
-import { TestAgentView } from "./components/TestAgentView";
+import { TestAgentView, type PreselectedTarget } from "./components/TestAgentView";
 import { TraceWaterfallView } from "./components/TraceWaterfallView";
 import type {
+  AgentDefinition,
   CacheMode,
   HistoryEntry,
   ScenarioReport,
   SuiteReport,
+  WorkflowDefinition,
   WorkspaceSnapshot,
 } from "./types/agentgate";
 
+type AppMode = "build" | "test";
 type TabId = "tester" | "assertions" | "trace" | "security" | "baseline" | "history";
 
 export function App() {
+  const [appMode, setAppMode] = useState<AppMode>("test");
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [report, setReport] = useState<SuiteReport | null>(null);
+  const [studioAgents, setStudioAgents] = useState<AgentDefinition[]>([]);
+  const [studioWorkflows, setStudioWorkflows] = useState<WorkflowDefinition[]>([]);
+  const [preselectedTarget, setPreselectedTarget] = useState<PreselectedTarget | null>(null);
   const [selectedScenarioName, setSelectedScenarioName] = useState<string>("");
   const [scenarioFilter, setScenarioFilter] = useState<string>("");
   const [activeTab, setActiveTab] = useState<TabId>("assertions");
@@ -79,6 +91,8 @@ export function App() {
       setAuthNeeded(false);
       setWorkspace(snap);
       setHistoryEntries(snap.history ?? []);
+      setStudioAgents(snap.studio_agents ?? []);
+      setStudioWorkflows(snap.studio_workflows ?? []);
       if (snap.latest_report) {
         setReport(snap.latest_report);
         setSelectedScenarioName((prev) => prev || snap.latest_report?.scenarios[0]?.scenario_name || "");
@@ -208,6 +222,58 @@ export function App() {
     }
   };
 
+  const handleSaveStudioAgent = async (agent: Partial<AgentDefinition>) => {
+    setErrorMsg("");
+    const saved = await saveStudioAgent(agent);
+    setStudioAgents((prev) => {
+      const idx = prev.findIndex((a) => a.id === saved.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = saved;
+        return next;
+      }
+      return [...prev, saved];
+    });
+    return saved;
+  };
+
+  const handleDeleteStudioAgent = async (agentId: string) => {
+    setErrorMsg("");
+    await deleteStudioAgent(agentId);
+    setStudioAgents((prev) => prev.filter((a) => a.id !== agentId));
+  };
+
+  const handleSaveStudioWorkflow = async (wf: Partial<WorkflowDefinition>) => {
+    setErrorMsg("");
+    const saved = await saveStudioWorkflow(wf);
+    setStudioWorkflows((prev) => {
+      const idx = prev.findIndex((w) => w.id === saved.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = saved;
+        return next;
+      }
+      return [...prev, saved];
+    });
+    return saved;
+  };
+
+  const handleDeleteStudioWorkflow = async (wfId: string) => {
+    setErrorMsg("");
+    await deleteStudioWorkflow(wfId);
+    setStudioWorkflows((prev) => prev.filter((w) => w.id !== wfId));
+  };
+
+  const handleSendToTest = (
+    kind: "studio_agent" | "studio_workflow",
+    id: string,
+    name: string
+  ) => {
+    setPreselectedTarget({ kind, id, name });
+    setAppMode("test");
+    setActiveTab("tester");
+  };
+
   const handleUnlockSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setStoredAuthToken(authTokenInput.trim());
@@ -298,6 +364,25 @@ export function App() {
               {workspace ? `${workspace.project} • v${workspace.version}` : "Monochrome Control Plane"}
             </div>
           </div>
+        </div>
+
+        <div className="mode-switch" role="group" aria-label="Workspace mode">
+          <button
+            type="button"
+            className="mode-switch-btn"
+            aria-pressed={appMode === "build"}
+            onClick={() => setAppMode("build")}
+          >
+            BUILD
+          </button>
+          <button
+            type="button"
+            className="mode-switch-btn"
+            aria-pressed={appMode === "test"}
+            onClick={() => setAppMode("test")}
+          >
+            TEST
+          </button>
         </div>
 
         <div className="top-actions">
@@ -527,6 +612,19 @@ export function App() {
           </div>
         ) : null}
 
+        {appMode === "build" ? (
+          <BuildStudioView
+            tools={workspace?.studio_tools ?? []}
+            agents={studioAgents}
+            workflows={studioWorkflows}
+            onSaveAgent={handleSaveStudioAgent}
+            onDeleteAgent={handleDeleteStudioAgent}
+            onSaveWorkflow={handleSaveStudioWorkflow}
+            onDeleteWorkflow={handleDeleteStudioWorkflow}
+            onSendToTest={handleSendToTest}
+          />
+        ) : (
+        <>
         <section className="kpi-grid" aria-label="Gate summary metrics">
           <div className="kpi-card">
             <span className="kpi-label">Gate Status</span>
@@ -715,6 +813,9 @@ export function App() {
             <TestAgentView
               isRunning={isRunning}
               lastResult={report}
+              studioAgents={studioAgents}
+              studioWorkflows={studioWorkflows}
+              preselectedTarget={preselectedTarget}
               onRunTest={handleAdhocTest}
               onOpenTraceTab={() => setActiveTab("trace")}
             />
@@ -774,6 +875,8 @@ export function App() {
             />
           ) : null}
         </section>
+        </>
+        )}
       </main>
 
       <dialog
