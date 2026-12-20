@@ -240,6 +240,8 @@ class UIState:
                 else None
             )
 
+        from agentgate.assertions.registry import AssertionRegistry
+
         return {
             "project": self.config.project,
             "version": __version__,
@@ -249,6 +251,7 @@ class UIState:
             "scenarios": summaries,
             "injection_pack": pack_items,
             "history": history_entries,
+            "plugins": AssertionRegistry.default().list_plugins(),
             "studio_tools": list(BUILTIN_STUDIO_TOOLS),
             "studio_agents": [a.model_dump(mode="json") for a in self._studio.list_agents()],
             "studio_workflows": [w.model_dump(mode="json") for w in self._studio.list_workflows()],
@@ -583,6 +586,14 @@ def _make_handler(
                         return
                     if path == "/api/workspace":
                         self._send_json(200, state.get_workspace_snapshot())
+                        return
+                    if path == "/api/plugins":
+                        from agentgate.assertions.registry import AssertionRegistry
+
+                        self._send_json(
+                            200,
+                            {"plugins": AssertionRegistry.default().list_plugins()},
+                        )
                         return
                     if path == "/api/studio/agents":
                         self._send_json(

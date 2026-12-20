@@ -8,6 +8,7 @@ import {
   History,
   Lock,
   Play,
+  Puzzle,
   Send,
   Shield,
   SlidersHorizontal,
@@ -38,6 +39,7 @@ import { BuildStudioView } from "./components/BuildStudioView";
 import { EnvironmentsModal } from "./components/EnvironmentsModal";
 import { HistoryView } from "./components/HistoryView";
 import { ImportModal } from "./components/ImportModal";
+import { PluginsView } from "./components/PluginsView";
 import { SecurityPackView } from "./components/SecurityPackView";
 import { StatusBadge } from "./components/StatusBadge";
 import {
@@ -68,7 +70,7 @@ import type {
 } from "./types/agentgate";
 
 type AppMode = "build" | "test";
-type TabId = "tester" | "assertions" | "trace" | "security" | "baseline" | "history";
+type TabId = "tester" | "assertions" | "trace" | "security" | "plugins" | "baseline" | "history";
 
 export function App() {
   const [appMode, setAppMode] = useState<AppMode>("test");
@@ -831,6 +833,17 @@ export function App() {
               type="button"
               role="tab"
               className="tab-btn"
+              tabIndex={activeTab === "plugins" ? 0 : -1}
+              aria-selected={activeTab === "plugins"}
+              onClick={() => setActiveTab("plugins")}
+            >
+              <Puzzle size={14} aria-hidden="true" />
+              <span>Plugins ({workspace?.plugins?.length ?? 0})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="tab-btn"
               tabIndex={activeTab === "baseline" ? 0 : -1}
               aria-selected={activeTab === "baseline"}
               onClick={() => setActiveTab("baseline")}
@@ -951,6 +964,10 @@ export function App() {
               pack={workspace?.injection_pack ?? []}
               scenario={activeScenarioReport}
             />
+          ) : null}
+
+          {activeTab === "plugins" ? (
+            <PluginsView plugins={workspace?.plugins ?? []} />
           ) : null}
 
           {activeTab === "baseline" ? (

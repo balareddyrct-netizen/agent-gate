@@ -225,6 +225,14 @@ export interface WorkflowDefinition {
   updated_at?: string;
 }
 
+export interface PluginInfo {
+  type: string;
+  category: string;
+  source: string;
+  description: string;
+  example_yaml: string;
+}
+
 export interface WorkspaceSnapshot {
   project: string;
   version: string;
@@ -234,6 +242,7 @@ export interface WorkspaceSnapshot {
   scenarios: ScenarioSummary[];
   injection_pack: InjectionPackItem[];
   history?: HistoryEntry[];
+  plugins?: PluginInfo[];
   studio_tools?: string[];
   studio_agents?: AgentDefinition[];
   studio_workflows?: WorkflowDefinition[];
