@@ -3,7 +3,7 @@ requires = ["hatchling>=1.25.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "agentgate"
+name = "agentgate-studio"
 version = "0.1.0"
 description = "CI policy, budget, trace, and prompt-injection security gate for AI agents."
 readme = "README.md"
@@ -34,10 +34,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/agentgate-dev/agentgate"
-Repository = "https://github.com/agentgate-dev/agentgate"
-Documentation = "https://github.com/agentgate-dev/agentgate#readme"
-Issues = "https://github.com/agentgate-dev/agentgate/issues"
+Homepage = "https://github.com/balareddyrct-netizen/agent-gate"
+Repository = "https://github.com/balareddyrct-netizen/agent-gate"
+Documentation = "https://github.com/balareddyrct-netizen/agent-gate#readme"
+Issues = "https://github.com/balareddyrct-netizen/agent-gate/issues"
 
 [project.scripts]
 agentgate = "agentgate.cli.main:cli"
