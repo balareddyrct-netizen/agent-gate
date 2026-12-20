@@ -29,6 +29,7 @@ RUN pip install --upgrade pip \
     && chown -R agentgate:agentgate /app
 
 WORKDIR /workspace
+COPY examples/ /workspace/examples/
 RUN chown -R agentgate:agentgate /workspace
 
 USER agentgate
