@@ -175,3 +175,119 @@ export async function exportStandaloneHtml(report: SuiteReport): Promise<string>
   }
   return response.text();
 }
+
+export interface AccountUser {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  created_at?: string;
+}
+
+export interface AccountWorkspace {
+  id: string;
+  name: string;
+  owner_id: string;
+  member_ids: string[];
+  created_at?: string;
+}
+
+export interface AuthSessionResponse {
+  token: string;
+  user: AccountUser;
+  workspaces: AccountWorkspace[];
+}
+
+export interface ServerEnvItem {
+  id: string;
+  workspace_id: string;
+  name: string;
+  variables: Array<{ key: string; value: string; secret?: boolean }>;
+  updated_at?: string;
+}
+
+export async function registerAccount(
+  email: string,
+  name: string,
+  password: string
+): Promise<AuthSessionResponse> {
+  return requestJson<AuthSessionResponse>("/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, name, password }),
+  });
+}
+
+export async function loginAccount(
+  email: string,
+  password: string
+): Promise<AuthSessionResponse> {
+  return requestJson<AuthSessionResponse>("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+}
+
+export async function logoutAccount(): Promise<void> {
+  await fetch("/api/auth/logout", {
+    method: "POST",
+    headers: withAuthHeaders({ "Content-Type": "application/json" }),
+    body: "{}",
+  });
+  setStoredAuthToken("");
+}
+
+export async function fetchAuthMe(): Promise<{
+  user: AccountUser | null;
+  workspaces: AccountWorkspace[];
+}> {
+  return requestJson<{ user: AccountUser | null; workspaces: AccountWorkspace[] }>("/api/auth/me");
+}
+
+export async function createWorkspace(name: string): Promise<AccountWorkspace> {
+  return requestJson<AccountWorkspace>("/api/workspaces", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function deleteWorkspace(workspaceId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function fetchWorkspaceEnvs(workspaceId: string): Promise<ServerEnvItem[]> {
+  const data = await requestJson<{ environments: ServerEnvItem[] }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/environments`
+  );
+  return data.environments ?? [];
+}
+
+export async function saveWorkspaceEnv(
+  workspaceId: string,
+  env: {
+    id?: string;
+    name: string;
+    variables: Array<{ key: string; value: string; secret?: boolean }>;
+  }
+): Promise<ServerEnvItem> {
+  return requestJson<ServerEnvItem>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/environments`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(env),
+    }
+  );
+}
+
+export async function deleteWorkspaceEnv(workspaceId: string, envId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/environments/${encodeURIComponent(envId)}`,
+    { method: "DELETE" }
+  );
+}

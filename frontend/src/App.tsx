@@ -14,25 +14,39 @@ import {
   SlidersHorizontal,
   Terminal,
   Upload,
+  User,
   X,
 } from "lucide-react";
 import {
   AuthRequiredError,
+  createWorkspace,
   deleteStudioAgent,
   deleteStudioWorkflow,
+  deleteWorkspace,
+  deleteWorkspaceEnv,
   executeScenarios,
   exportStandaloneHtml,
+  fetchAuthMe,
   fetchHistory,
   fetchScenarioYaml,
   fetchWorkspace,
+  fetchWorkspaceEnvs,
+  getStoredAuthToken,
   loadHistoryRun,
+  loginAccount,
+  logoutAccount,
+  registerAccount,
   runAdhocTest,
   saveBaselineFromReport,
   saveStudioAgent,
   saveStudioWorkflow,
+  saveWorkspaceEnv,
   setStoredAuthToken,
+  type AccountUser,
+  type AccountWorkspace,
   type AdhocTestPayload,
 } from "./api/client";
+import { AccountModal } from "./components/AccountModal";
 import { AssertionsView } from "./components/AssertionsView";
 import { BaselineAndYamlView } from "./components/BaselineAndYamlView";
 import { BuildStudioView } from "./components/BuildStudioView";
@@ -84,6 +98,10 @@ export function App() {
   const [activeEnvId, setActiveEnvId] = useState<string>(() => loadEnvs()[0]?.id ?? "");
   const [importOpen, setImportOpen] = useState<boolean>(false);
   const [envsOpen, setEnvsOpen] = useState<boolean>(false);
+  const [accountOpen, setAccountOpen] = useState<boolean>(false);
+  const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
+  const [accountWorkspaces, setAccountWorkspaces] = useState<AccountWorkspace[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>("");
   const [incomingRequest, setIncomingRequest] = useState<IncomingWorkbenchRequest | null>(null);
   const [selectedScenarioName, setSelectedScenarioName] = useState<string>("");
   const [scenarioFilter, setScenarioFilter] = useState<string>("");
@@ -137,6 +155,45 @@ export function App() {
   useEffect(() => {
     void loadWorkspaceSnapshot();
   }, [loadWorkspaceSnapshot]);
+
+  const syncServerWorkspaceEnvs = useCallback(async (wsId: string) => {
+    if (!wsId) return;
+    try {
+      const serverEnvs = await fetchWorkspaceEnvs(wsId);
+      if (serverEnvs.length > 0) {
+        const mapped: WorkbenchEnv[] = serverEnvs.map((se) => ({
+          id: se.id,
+          name: se.name,
+          variables: se.variables,
+        }));
+        setEnvs(mapped);
+        setActiveEnvId((prev) => (mapped.some((e) => e.id === prev) ? prev : mapped[0].id));
+      }
+    } catch {
+      // Keep local environments if server env fetch fails.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (authNeeded || !workspace) return;
+    if (!getStoredAuthToken().startsWith("ag_")) return;
+    void (async () => {
+      try {
+        const me = await fetchAuthMe();
+        if (me.user) {
+          setCurrentUser(me.user);
+          setAccountWorkspaces(me.workspaces);
+          if (me.workspaces.length > 0) {
+            const firstWsId = me.workspaces[0].id;
+            setActiveWorkspaceId((prev) => prev || firstWsId);
+            await syncServerWorkspaceEnvs(firstWsId);
+          }
+        }
+      } catch {
+        // Optional session check — ignore when not signed into an account.
+      }
+    })();
+  }, [authNeeded, workspace, syncServerWorkspaceEnvs]);
 
   const filteredScenarios = (workspace?.scenarios ?? []).filter(
     (s) =>
@@ -418,6 +475,28 @@ export function App() {
             hidden
             onChange={handleImportJsonFile}
           />
+          {currentUser && accountWorkspaces.length > 0 ? (
+            <select
+              aria-label="Active workspace"
+              className="wb-env-select"
+              value={activeWorkspaceId}
+              onChange={(e) => {
+                if (e.target.value === "__manage_ws__") {
+                  setAccountOpen(true);
+                  return;
+                }
+                setActiveWorkspaceId(e.target.value);
+                void syncServerWorkspaceEnvs(e.target.value);
+              }}
+            >
+              {accountWorkspaces.map((ws) => (
+                <option key={ws.id} value={ws.id}>
+                  WS: {ws.name}
+                </option>
+              ))}
+              <option value="__manage_ws__">+ Manage Workspaces...</option>
+            </select>
+          ) : null}
           <select
             aria-label="Active environment"
             className="wb-env-select"
@@ -438,6 +517,14 @@ export function App() {
             ))}
             <option value="__manage__">+ Create / Edit Environment...</option>
           </select>
+          <button
+            type="button"
+            className="btn btn-rail"
+            onClick={() => setAccountOpen(true)}
+          >
+            <User size={14} aria-hidden="true" />
+            <span>{currentUser ? currentUser.name.split(" ")[0] : "Sign In"}</span>
+          </button>
           <button
             type="button"
             className="btn btn-rail"
@@ -1034,9 +1121,87 @@ export function App() {
         activeEnvId={activeEnvId}
         onClose={() => setEnvsOpen(false)}
         onSaveEnvs={(nextEnvs, nextActiveId) => {
+          const prevIds = new Set(envs.map((e) => e.id));
+          const nextIds = new Set(nextEnvs.map((e) => e.id));
           setEnvs(nextEnvs);
           setActiveEnvId(nextActiveId);
           persistEnvs(nextEnvs);
+          if (currentUser && activeWorkspaceId) {
+            for (const env of nextEnvs) {
+              void saveWorkspaceEnv(activeWorkspaceId, {
+                id: env.id,
+                name: env.name,
+                variables: env.variables,
+              });
+            }
+            for (const oldId of prevIds) {
+              if (!nextIds.has(oldId)) {
+                void deleteWorkspaceEnv(activeWorkspaceId, oldId);
+              }
+            }
+          }
+        }}
+      />
+
+      <AccountModal
+        open={accountOpen}
+        user={currentUser}
+        workspaces={accountWorkspaces}
+        activeWorkspaceId={activeWorkspaceId}
+        onClose={() => setAccountOpen(false)}
+        onLogin={async (email, password) => {
+          const session = await loginAccount(email, password);
+          setStoredAuthToken(session.token);
+          setCurrentUser(session.user);
+          setAccountWorkspaces(session.workspaces);
+          const firstWsId = session.workspaces[0]?.id ?? "";
+          setActiveWorkspaceId(firstWsId);
+          if (firstWsId) await syncServerWorkspaceEnvs(firstWsId);
+          setAuthNeeded(false);
+          setStatusNote(`Signed in as ${session.user.name}.`);
+          void loadWorkspaceSnapshot();
+        }}
+        onRegister={async (email, name, password) => {
+          const session = await registerAccount(email, name, password);
+          setStoredAuthToken(session.token);
+          setCurrentUser(session.user);
+          setAccountWorkspaces(session.workspaces);
+          const firstWsId = session.workspaces[0]?.id ?? "";
+          setActiveWorkspaceId(firstWsId);
+          if (firstWsId) await syncServerWorkspaceEnvs(firstWsId);
+          setAuthNeeded(false);
+          setStatusNote(`Account created for ${session.user.name}.`);
+          void loadWorkspaceSnapshot();
+        }}
+        onLogout={async () => {
+          await logoutAccount();
+          setCurrentUser(null);
+          setAccountWorkspaces([]);
+          setActiveWorkspaceId("");
+          setStatusNote("Signed out.");
+        }}
+        onSelectWorkspace={(wsId) => {
+          setActiveWorkspaceId(wsId);
+          void syncServerWorkspaceEnvs(wsId);
+        }}
+        onCreateWorkspace={async (name) => {
+          const ws = await createWorkspace(name);
+          setAccountWorkspaces((prev) => [...prev, ws]);
+          setActiveWorkspaceId(ws.id);
+          await syncServerWorkspaceEnvs(ws.id);
+          setStatusNote(`Created workspace "${ws.name}".`);
+        }}
+        onDeleteWorkspace={async (wsId) => {
+          await deleteWorkspace(wsId);
+          setAccountWorkspaces((prev) => {
+            const next = prev.filter((w) => w.id !== wsId);
+            if (activeWorkspaceId === wsId) {
+              const fallback = next[0]?.id ?? "";
+              setActiveWorkspaceId(fallback);
+              if (fallback) void syncServerWorkspaceEnvs(fallback);
+            }
+            return next;
+          });
         }}
       />
     </div>

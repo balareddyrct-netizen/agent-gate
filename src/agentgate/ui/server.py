@@ -21,6 +21,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from agentgate import __version__
+from agentgate.accounts import AccountStore, UserPublic
 from agentgate.builder import (
     BUILTIN_STUDIO_TOOLS,
     StudioAgentAdapter,
@@ -114,6 +115,7 @@ class UIState:
             hist_path = self.workspace_root / hist_path
         self._history = RunHistoryStore(hist_path)
         self._studio = StudioStore(hist_path.parent / "studio", seed_defaults=True)
+        self._accounts = AccountStore(hist_path.parent / "accounts")
         if self.latest_report is None and self.persist_history:
             entries = self._history.list_runs()
             if entries:
@@ -144,16 +146,32 @@ class UIState:
                 continue
         return items
 
-    def verify_bearer(self, authorization_header: str | None) -> bool:
-        """Constant-time bearer token verification when auth_token is configured."""
-        if not self.auth_token:
-            return True
+    def extract_bearer(self, authorization_header: str | None) -> str:
+        """Extract raw bearer token from Authorization header, or empty string."""
         if not authorization_header:
-            return False
+            return ""
         parts = authorization_header.split(" ", 1)
         if len(parts) != 2 or parts[0].lower() != "bearer":
+            return ""
+        return parts[1].strip()
+
+    def resolve_user(self, authorization_header: str | None) -> UserPublic | None:
+        """Return the authenticated UserPublic for a valid session token, else None."""
+        raw = self.extract_bearer(authorization_header)
+        if not raw:
+            return None
+        return self._accounts.authenticate_token(raw)
+
+    def verify_bearer(self, authorization_header: str | None) -> bool:
+        """Constant-time verification accepting configured auth_token OR valid user session."""
+        if not self.auth_token:
+            return True
+        candidate = self.extract_bearer(authorization_header)
+        if not candidate:
             return False
-        return hmac.compare_digest(parts[1].strip(), self.auth_token)
+        if hmac.compare_digest(candidate, self.auth_token):
+            return True
+        return self._accounts.authenticate_token(candidate) is not None
 
     def get_health(self) -> dict[str, Any]:
         """Return liveness metadata safe for unauthenticated container probes."""
@@ -595,6 +613,75 @@ def _make_handler(
                             {"plugins": AssertionRegistry.default().list_plugins()},
                         )
                         return
+                    if path == "/api/auth/me":
+                        user = state.resolve_user(self.headers.get("Authorization"))
+                        if user is None:
+                            self._send_json(200, {"user": None, "workspaces": []})
+                            return
+                        wss = [
+                            w.model_dump(mode="json")
+                            for w in state._accounts.list_workspaces(user.id)
+                        ]
+                        self._send_json(
+                            200,
+                            {"user": user.model_dump(mode="json"), "workspaces": wss},
+                        )
+                        return
+                    if path == "/api/workspaces":
+                        user = state.resolve_user(self.headers.get("Authorization"))
+                        uid = user.id if user is not None else None
+                        wss = [
+                            w.model_dump(mode="json") for w in state._accounts.list_workspaces(uid)
+                        ]
+                        self._send_json(200, {"workspaces": wss})
+                        return
+                    if path.startswith("/api/workspaces/") and path.endswith("/environments"):
+                        ws_id = (
+                            path.removeprefix("/api/workspaces/")
+                            .removesuffix("/environments")
+                            .strip("/")
+                        )
+                        envs = [
+                            e.model_dump(mode="json")
+                            for e in state._accounts.list_environments(ws_id)
+                        ]
+                        self._send_json(200, {"environments": envs})
+                        return
+                    if path == "/api/auth/me":
+                        user = state.resolve_user(self.headers.get("Authorization"))
+                        if user is None:
+                            self._send_json(200, {"user": None, "workspaces": []})
+                            return
+                        wss = [
+                            w.model_dump(mode="json")
+                            for w in state._accounts.list_workspaces(user.id)
+                        ]
+                        self._send_json(
+                            200,
+                            {"user": user.model_dump(mode="json"), "workspaces": wss},
+                        )
+                        return
+                    if path == "/api/workspaces":
+                        user = state.resolve_user(self.headers.get("Authorization"))
+                        uid = user.id if user is not None else None
+                        wss = [
+                            w.model_dump(mode="json")
+                            for w in state._accounts.list_workspaces(uid)
+                        ]
+                        self._send_json(200, {"workspaces": wss})
+                        return
+                    if path.startswith("/api/workspaces/") and path.endswith("/environments"):
+                        ws_id = (
+                            path.removeprefix("/api/workspaces/")
+                            .removesuffix("/environments")
+                            .strip("/")
+                        )
+                        envs = [
+                            e.model_dump(mode="json")
+                            for e in state._accounts.list_environments(ws_id)
+                        ]
+                        self._send_json(200, {"environments": envs})
+                        return
                     if path == "/api/studio/agents":
                         self._send_json(
                             200,
@@ -665,10 +752,51 @@ def _make_handler(
         def do_POST(self) -> None:  # noqa: N802
             parsed = urlparse(self.path)
             path = parsed.path
-            if not self._require_auth():
-                return
             try:
+                # Public account auth endpoints (register/login/logout).
+                if path in ("/api/auth/register", "/api/auth/login", "/api/auth/logout"):
+                    payload = self._read_json_body()
+                    if path == "/api/auth/register":
+                        result = state._accounts.register(
+                            email=str(payload.get("email") or ""),
+                            name=str(payload.get("name") or ""),
+                            password=str(payload.get("password") or ""),
+                        )
+                        self._send_json(200, result)
+                        return
+                    if path == "/api/auth/login":
+                        result = state._accounts.login(
+                            email=str(payload.get("email") or ""),
+                            password=str(payload.get("password") or ""),
+                        )
+                        self._send_json(200, result)
+                        return
+                    raw_tok = state.extract_bearer(self.headers.get("Authorization"))
+                    revoked = state._accounts.logout(raw_tok)
+                    self._send_json(200, {"logged_out": revoked})
+                    return
+
+                if not self._require_auth():
+                    return
                 payload = self._read_json_body()
+                if path == "/api/workspaces":
+                    user = state.resolve_user(self.headers.get("Authorization"))
+                    owner_id = user.id if user is not None else "local"
+                    ws = state._accounts.create_workspace(
+                        name=str(payload.get("name") or ""),
+                        owner_id=owner_id,
+                    )
+                    self._send_json(200, ws.model_dump(mode="json"))
+                    return
+                if path.startswith("/api/workspaces/") and path.endswith("/environments"):
+                    ws_id = (
+                        path.removeprefix("/api/workspaces/")
+                        .removesuffix("/environments")
+                        .strip("/")
+                    )
+                    env = state._accounts.save_environment(ws_id, payload)
+                    self._send_json(200, env.model_dump(mode="json"))
+                    return
                 if path == "/api/run":
                     self._send_json(200, state.run_scenarios(payload))
                     return
@@ -718,6 +846,36 @@ def _make_handler(
             if not self._require_auth():
                 return
             try:
+                if path.startswith("/api/workspaces/") and "/environments/" in path:
+                    rest = path.removeprefix("/api/workspaces/")
+                    ws_id, env_id = rest.split("/environments/", 1)
+                    deleted = state._accounts.delete_environment(
+                        ws_id.strip("/"), env_id.strip("/")
+                    )
+                    self._send_json(200 if deleted else 404, {"deleted": deleted})
+                    return
+                if path.startswith("/api/workspaces/"):
+                    ws_id = path.removeprefix("/api/workspaces/").strip("/")
+                    user = state.resolve_user(self.headers.get("Authorization"))
+                    deleted = state._accounts.delete_workspace(
+                        ws_id, user_id=user.id if user is not None else None
+                    )
+                    self._send_json(200 if deleted else 404, {"deleted": deleted})
+                    return
+                if path.startswith("/api/workspaces/") and "/environments/" in path:
+                    rest = path.removeprefix("/api/workspaces/")
+                    ws_id, env_id = rest.split("/environments/", 1)
+                    deleted = state._accounts.delete_environment(ws_id.strip("/"), env_id.strip("/"))
+                    self._send_json(200 if deleted else 404, {"deleted": deleted})
+                    return
+                if path.startswith("/api/workspaces/"):
+                    ws_id = path.removeprefix("/api/workspaces/").strip("/")
+                    user = state.resolve_user(self.headers.get("Authorization"))
+                    deleted = state._accounts.delete_workspace(
+                        ws_id, user_id=user.id if user is not None else None
+                    )
+                    self._send_json(200 if deleted else 404, {"deleted": deleted})
+                    return
                 if path.startswith("/api/studio/agents/"):
                     agent_id = path.removeprefix("/api/studio/agents/").strip("/")
                     deleted = state._studio.delete_agent(agent_id)
