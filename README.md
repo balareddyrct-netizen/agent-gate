@@ -1,8 +1,12 @@
-# AgentGate
+# AgentGate Studio
 
-CI policy, budget, trace, and prompt-injection security gate for AI agents.
+**Build, connect, test, and gate AI agents** — with an interactive Black & White testing workbench, OpenTelemetry GenAI tracing, budget controls, and prompt-injection security testing.
 
-AgentGate executes scenario YAML files across repeated parallel runs (`runs: N`), captures standardized LLM/tool traces with OpenTelemetry GenAI spans, enforces statistical pass thresholds, replays cached tool responses, injects untrusted tool-output payloads, and fails pull requests with exact step-level evidence when guardrails break.
+- **BUILD**: Create agents (`mock`, `openrouter` including `:free` models, or `openai`) and wire them into conditional multi-agent workflows with a visual flow canvas.
+- **TEST**: Test workflows, built agents, Python callables, or HTTP endpoints inside a multi-tab **request workbench** featuring **Collections**, **Environments** (`{{variable}}` substitution), **cURL / JSON Import**, and a split **Response / OTel Trace** drawer.
+- **CI GATE**: Run scenario YAML files across repeated parallel runs (`runs: N`), enforce statistical pass thresholds, replay cached tool responses, inject untrusted tool-output payloads, and fail pull requests with step-level evidence when guardrails break.
+
+Live demo: https://agent-gate-3jdd.onrender.com
 
 ---
 
@@ -10,10 +14,22 @@ AgentGate executes scenario YAML files across repeated parallel runs (`runs: N`)
 
 ### 1. Install
 ```bash
-pip install agentgate
+pip install agentgate-studio
 ```
 
-### 2. Scaffold a Starter Project
+Or install the latest directly from GitHub:
+```bash
+pip install "git+https://github.com/balareddyrct-netizen/agent-gate.git"
+```
+
+### 2. Launch the Interactive UI (`BUILD | TEST`)
+```bash
+agentgate ui
+```
+
+Open `http://127.0.0.1:8420` to use the **Agent & Workflow Studio**, **multi-tab testing workbench**, **Trace Waterfall**, and **Injection Pack** (supports both Light Paper and Dark Obsidian monochrome themes).
+
+### 3. Or Scaffold a CLI/CI Project
 ```bash
 agentgate init
 ```
@@ -23,7 +39,7 @@ This creates:
 - `scenarios/example.yaml` — policy and budget scenario
 - `.github/workflows/agentgate.yml` — GitHub Actions CI workflow
 
-### 3. Run Your First Gate
+### 4. Run Your First Gate
 ```bash
 agentgate run scenarios/example.yaml --print-trace
 ```
@@ -126,7 +142,7 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
-      - uses: ./                            # Or your published org/agentgate@v0.1.0
+      - uses: ./                            # Or balareddyrct-netizen/agent-gate@v0.1.0
         with:
           scenarios: "examples/scenarios"
           install-command: "pip install -e ."
