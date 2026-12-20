@@ -35,11 +35,28 @@ import {
 import { AssertionsView } from "./components/AssertionsView";
 import { BaselineAndYamlView } from "./components/BaselineAndYamlView";
 import { BuildStudioView } from "./components/BuildStudioView";
+import { EnvironmentsModal } from "./components/EnvironmentsModal";
 import { HistoryView } from "./components/HistoryView";
+import { ImportModal } from "./components/ImportModal";
 import { SecurityPackView } from "./components/SecurityPackView";
 import { StatusBadge } from "./components/StatusBadge";
-import { TestAgentView, type PreselectedTarget } from "./components/TestAgentView";
+import {
+  TestAgentView,
+  type IncomingWorkbenchRequest,
+  type PreselectedTarget,
+} from "./components/TestAgentView";
 import { TraceWaterfallView } from "./components/TraceWaterfallView";
+import {
+  loadCollections,
+  loadEnvs,
+  persistCollections,
+  persistEnvs,
+  targetBadgeLabel,
+  type Collection,
+  type RequestTabState,
+  type SavedRequest,
+  type WorkbenchEnv,
+} from "./utils/workbench";
 import type {
   AgentDefinition,
   CacheMode,
@@ -60,6 +77,12 @@ export function App() {
   const [studioAgents, setStudioAgents] = useState<AgentDefinition[]>([]);
   const [studioWorkflows, setStudioWorkflows] = useState<WorkflowDefinition[]>([]);
   const [preselectedTarget, setPreselectedTarget] = useState<PreselectedTarget | null>(null);
+  const [collections, setCollections] = useState<Collection[]>(() => loadCollections());
+  const [envs, setEnvs] = useState<WorkbenchEnv[]>(() => loadEnvs());
+  const [activeEnvId, setActiveEnvId] = useState<string>(() => loadEnvs()[0]?.id ?? "");
+  const [importOpen, setImportOpen] = useState<boolean>(false);
+  const [envsOpen, setEnvsOpen] = useState<boolean>(false);
+  const [incomingRequest, setIncomingRequest] = useState<IncomingWorkbenchRequest | null>(null);
   const [selectedScenarioName, setSelectedScenarioName] = useState<string>("");
   const [scenarioFilter, setScenarioFilter] = useState<string>("");
   const [activeTab, setActiveTab] = useState<TabId>("assertions");
@@ -393,13 +416,33 @@ export function App() {
             hidden
             onChange={handleImportJsonFile}
           />
+          <select
+            aria-label="Active environment"
+            className="wb-env-select"
+            value={activeEnvId}
+            onChange={(e) => {
+              if (e.target.value === "__manage__") {
+                setEnvsOpen(true);
+                return;
+              }
+              setActiveEnvId(e.target.value);
+            }}
+          >
+            <option value="">No Environment</option>
+            {envs.map((env) => (
+              <option key={env.id} value={env.id}>
+                Env: {env.name}
+              </option>
+            ))}
+            <option value="__manage__">+ Create / Edit Environment...</option>
+          </select>
           <button
             type="button"
             className="btn btn-rail"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => setImportOpen(true)}
           >
             <Upload size={14} aria-hidden="true" />
-            <span>Import JSON</span>
+            <span>Import</span>
           </button>
           <button
             type="button"
@@ -469,6 +512,40 @@ export function App() {
               <span>Run Selected Scenario</span>
             </button>
           ) : null}
+        </section>
+
+        <section aria-label="Saved request collections">
+          <h2 className="rail-section-title">
+            Collections ({collections.reduce((sum, c) => sum + c.requests.length, 0)})
+          </h2>
+          {collections.map((col) => (
+            <div key={col.id} className="wb-col-group">
+              <div className="wb-col-title">{col.name}</div>
+              <ul className="scenario-list">
+                {col.requests.map((req) => (
+                  <li key={req.id}>
+                    <button
+                      type="button"
+                      className="scenario-item wb-col-item"
+                      onClick={() => {
+                        setAppMode("test");
+                        setActiveTab("tester");
+                        setIncomingRequest({
+                          nonce: Date.now(),
+                          request: { ...req, savedId: req.id, collectionId: col.id },
+                        });
+                      }}
+                    >
+                      <span className="wb-method-pill wb-method-pill-rail">
+                        {targetBadgeLabel(req.targetType)}
+                      </span>
+                      <span className="wb-col-req-name">{req.name}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </section>
 
         <section aria-label="Discovered scenarios">
@@ -816,7 +893,27 @@ export function App() {
               studioAgents={studioAgents}
               studioWorkflows={studioWorkflows}
               preselectedTarget={preselectedTarget}
+              incomingRequest={incomingRequest}
+              activeEnv={envs.find((e) => e.id === activeEnvId) ?? null}
               onRunTest={handleAdhocTest}
+              onSaveRequest={(saved: SavedRequest) => {
+                setCollections((prev) => {
+                  const next = prev.map((col, idx) => {
+                    if (idx !== 0) return col;
+                    const exists = col.requests.some((r) => r.id === saved.id);
+                    return {
+                      ...col,
+                      requests: exists
+                        ? col.requests.map((r) => (r.id === saved.id ? saved : r))
+                        : [...col.requests, saved],
+                    };
+                  });
+                  persistCollections(next);
+                  return next;
+                });
+                setStatusNote(`Saved "${saved.name}" to collection.`);
+              }}
+              onOpenImport={() => setImportOpen(true)}
               onOpenTraceTab={() => setActiveTab("trace")}
             />
           ) : null}
@@ -902,6 +999,29 @@ export function App() {
           </pre>
         </div>
       </dialog>
+      <ImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImportRequest={(partial: Partial<RequestTabState>, label: string) => {
+          setAppMode("test");
+          setActiveTab("tester");
+          setIncomingRequest({ nonce: Date.now(), request: partial });
+          setStatusNote(`Imported ${label} into a new workbench tab.`);
+        }}
+        onTriggerJsonFile={() => fileInputRef.current?.click()}
+      />
+
+      <EnvironmentsModal
+        open={envsOpen}
+        envs={envs}
+        activeEnvId={activeEnvId}
+        onClose={() => setEnvsOpen(false)}
+        onSaveEnvs={(nextEnvs, nextActiveId) => {
+          setEnvs(nextEnvs);
+          setActiveEnvId(nextActiveId);
+          persistEnvs(nextEnvs);
+        }}
+      />
     </div>
   );
 }
