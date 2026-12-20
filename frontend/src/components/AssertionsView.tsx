@@ -1,0 +1,104 @@
+import type { ScenarioReport } from "../types/agentgate";
+import { StatusBadge } from "./StatusBadge";
+
+interface AssertionsViewProps {
+  scenario: ScenarioReport;
+}
+
+export function AssertionsView({ scenario }: AssertionsViewProps) {
+  if (scenario.assertions.length === 0) {
+    return (
+      <div className="empty-state">
+        <strong>No assertions configured</strong>
+        <span className="panel-desc">
+          Add policy, budget, or injection assertions in this scenario YAML to enforce a CI gate.
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="data-table-wrap">
+      <table className="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Assertion</th>
+            <th scope="col">Type</th>
+            <th scope="col">Pass Rate</th>
+            <th scope="col">Threshold</th>
+            <th scope="col">Status</th>
+            <th scope="col">Failure Evidence</th>
+          </tr>
+        </thead>
+        <tbody>
+          {scenario.assertions.map((agg) => {
+            const pct = Math.round(agg.pass_rate * 100);
+            const reqPct = Math.round(agg.required_pass_rate * 100);
+            return (
+              <tr key={`${agg.assertion_type}:${agg.assertion_label}`}>
+                <td className="mono">{agg.assertion_label}</td>
+                <td className="mono">{agg.assertion_type}</td>
+                <td>
+                  <div style={{ display: "grid", gap: "5px" }}>
+                    <span className="mono">
+                      {agg.passed_runs}/{agg.total_runs} ({pct}%)
+                    </span>
+                    <div
+                      className="rate-bar-track"
+                      role="progressbar"
+                      aria-valuenow={pct}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label={`${agg.assertion_label} pass rate ${pct}%`}
+                    >
+                      <div className="rate-bar-fill" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                </td>
+                <td className="mono">&ge; {reqPct}%</td>
+                <td>
+                  <StatusBadge variant={agg.passed ? "pass" : "fail"} />
+                </td>
+                <td>
+                  {agg.failures.length === 0 ? (
+                    <span className="panel-desc">&mdash;</span>
+                  ) : (
+                    <div style={{ display: "grid", gap: "6px" }}>
+                      {agg.failures.slice(0, 4).map((ev, idx) => (
+                        <details
+                          className="evidence-box"
+                          key={`${ev.run_index}-${ev.step_index ?? "none"}-${idx}`}
+                        >
+                          <summary>
+                            Run #{ev.run_index} &bull; Step {ev.step_index ?? "n/a"}
+                            {ev.injection_id ? ` • ${ev.injection_id}` : ""}
+                          </summary>
+                          <div style={{ padding: "0 12px 12px", display: "grid", gap: "8px" }}>
+                            <div className="mono" style={{ fontSize: "12px" }}>
+                              Actual: {JSON.stringify(ev.actual)} | Expected:{" "}
+                              {JSON.stringify(ev.expected)}
+                            </div>
+                            {ev.trace_excerpt.length > 0 && (
+                              <pre
+                                className="code-block"
+                                role="region"
+                                tabIndex={0}
+                                aria-label={`Trace excerpt for run ${ev.run_index}`}
+                              >
+                                <code>{JSON.stringify(ev.trace_excerpt, null, 2)}</code>
+                              </pre>
+                            )}
+                          </div>
+                        </details>
+                      ))}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

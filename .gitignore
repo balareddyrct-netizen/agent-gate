@@ -1,0 +1,29 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# AgentGate runtime outputs
+.agentgate/reports/
+*.junit.xml
+agentgate-report.html
+agentgate-report.json
+
+# Frontend dependencies
+frontend/node_modules/
+frontend/.vite/
+
+# Environment
+.env
+.env.*
+!.env.example

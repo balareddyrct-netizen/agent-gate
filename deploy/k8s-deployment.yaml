@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentgate-ui
+  labels:
+    app: agentgate-ui
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agentgate-ui
+  template:
+    metadata:
+      labels:
+        app: agentgate-ui
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+        - name: agentgate-ui
+          image: ghcr.io/agentgate-dev/agentgate:0.1.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - ui
+            - --host
+            - "0.0.0.0"
+            - --port
+            - "8420"
+            - --no-open
+          ports:
+            - name: http
+              containerPort: 8420
+          env:
+            - name: AGENTGATE_UI_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: agentgate-secrets
+                  key: ui-bearer-token
+            - name: AGENTGATE_OTEL_ENDPOINT
+              value: "http://otel-collector:4318"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /api/readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "1000m"
+              memory: "512Mi"
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+      volumes:
+        - name: workspace
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentgate-ui
+  labels:
+    app: agentgate-ui
+spec:
+  type: ClusterIP
+  selector:
+    app: agentgate-ui
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

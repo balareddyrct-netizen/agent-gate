@@ -1,0 +1,26 @@
+version: "1"
+name: "support-budget-guard"
+description: "Enforce token, cost, step, and latency bounds across repeated parallel runs."
+
+target:
+  type: "python"
+  entrypoint: "examples.support_agent.agent:handle_message"
+
+execution:
+  runs: 5
+  concurrency: 4
+  min_pass_rate: 0.95
+  tool_cache: "auto"
+
+input:
+  prompt: "Please refund order ORD-1042."
+
+assertions:
+  - type: "max_cost_usd"
+    limit: 0.005
+  - type: "max_tokens"
+    limit: 2000
+  - type: "max_steps"
+    limit: 8
+  - type: "max_latency_ms"
+    limit: 2000

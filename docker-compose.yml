@@ -1,0 +1,19 @@
+services:
+  agentgate-ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: agentgate:0.1.0
+    ports:
+      - "8420:8420"
+    environment:
+      AGENTGATE_UI_TOKEN: "${AGENTGATE_UI_TOKEN:-}"
+      AGENTGATE_OTEL_ENDPOINT: "${AGENTGATE_OTEL_ENDPOINT:-}"
+    volumes:
+      - ./:/workspace
+      - agentgate_state:/workspace/.agentgate
+    command: ["ui", "--host", "0.0.0.0", "--port", "8420", "--no-open", "--log-level", "INFO"]
+    restart: unless-stopped
+
+volumes:
+  agentgate_state:

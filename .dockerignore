@@ -1,0 +1,15 @@
+.git/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+frontend/node_modules/
+frontend/.vite/
+dist/
+build/
+.agentgate/reports/
+.agentgate/history/
+.coverage
+htmlcov/

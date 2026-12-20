@@ -1,0 +1,602 @@
+"""Production-hardened HTTP server and JSON API backing the AgentGate React UI."""
+
+from __future__ import annotations
+
+import contextlib
+import glob
+import hmac
+import json
+import logging
+import mimetypes
+import os
+import signal
+import threading
+import time
+import webbrowser
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.resources import files
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+from agentgate import __version__
+from agentgate.errors import AgentGateError, ConfigError
+from agentgate.reports.html_report import render_html_report
+from agentgate.runner import RunHistoryStore, SuiteReport, run_suite, save_baseline
+from agentgate.schema.config import AgentGateConfig, load_project_config
+from agentgate.schema.scenario import CacheMode, Scenario, load_scenario
+from agentgate.security import load_injection_pack
+
+logger = logging.getLogger("agentgate.ui")
+
+MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024  # 10 MiB
+
+
+class _PayloadTooLargeError(Exception):
+    """Raised when an HTTP request body exceeds MAX_REQUEST_BODY_BYTES."""
+
+
+class _AgentGateHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+def _discover_scenario_files(root: Path, config: AgentGateConfig) -> list[Path]:
+    discovered: list[Path] = []
+    seen: set[Path] = set()
+
+    for pattern in config.scenarios:
+        resolved_pattern = str(root / pattern) if not Path(pattern).is_absolute() else pattern
+        for item in sorted(glob.glob(resolved_pattern)):
+            p = Path(item).resolve()
+            if p.is_file() and p not in seen:
+                seen.add(p)
+                discovered.append(p)
+
+    if discovered:
+        return discovered
+
+    for fallback_dir in (root / "scenarios", root / "examples" / "scenarios"):
+        if fallback_dir.is_dir():
+            for p in sorted(list(fallback_dir.glob("*.yaml")) + list(fallback_dir.glob("*.yml"))):
+                rp = p.resolve()
+                if rp not in seen:
+                    seen.add(rp)
+                    discovered.append(rp)
+            if discovered:
+                return discovered
+
+    return []
+
+
+@dataclass
+class UIState:
+    """Thread-safe workspace state held by the AgentGate UI server."""
+
+    workspace_root: Path
+    config: AgentGateConfig
+    latest_report: SuiteReport | None = None
+    auth_token: str | None = None
+    persist_history: bool = True
+    _lock: threading.Lock = field(default_factory=threading.Lock)
+    _started_at: float = field(default_factory=time.monotonic)
+    _runs_total: int = 0
+    _runs_passed: int = 0
+    _runs_failed: int = 0
+
+    def __post_init__(self) -> None:
+        hist_path = Path(self.config.history_dir)
+        if not hist_path.is_absolute():
+            hist_path = self.workspace_root / hist_path
+        self._history = RunHistoryStore(hist_path)
+        if self.latest_report is None and self.persist_history:
+            entries = self._history.list_runs()
+            if entries:
+                with contextlib.suppress(ConfigError):
+                    self.latest_report = self._history.load_run(str(entries[0]["run_id"]))
+
+    def _safe_resolve(self, rel_or_abs: str) -> Path:
+        candidate = Path(rel_or_abs)
+        if not candidate.is_absolute():
+            candidate = self.workspace_root / candidate
+        resolved = candidate.resolve()
+        root_resolved = self.workspace_root.resolve()
+        if resolved != root_resolved and root_resolved not in resolved.parents:
+            raise ConfigError(f"Path '{rel_or_abs}' is outside workspace root")
+        return resolved
+
+    def _baseline_path(self) -> Path:
+        candidate = Path(self.config.baseline_file)
+        return candidate if candidate.is_absolute() else (self.workspace_root / candidate)
+
+    def _load_discovered_scenarios(self) -> list[tuple[Path, Scenario]]:
+        items: list[tuple[Path, Scenario]] = []
+        for path in _discover_scenario_files(self.workspace_root, self.config):
+            try:
+                scenario = load_scenario(path)
+                items.append((path, scenario))
+            except ConfigError:
+                continue
+        return items
+
+    def verify_bearer(self, authorization_header: str | None) -> bool:
+        """Constant-time bearer token verification when auth_token is configured."""
+        if not self.auth_token:
+            return True
+        if not authorization_header:
+            return False
+        parts = authorization_header.split(" ", 1)
+        if len(parts) != 2 or parts[0].lower() != "bearer":
+            return False
+        return hmac.compare_digest(parts[1].strip(), self.auth_token)
+
+    def get_health(self) -> dict[str, Any]:
+        """Return liveness metadata safe for unauthenticated container probes."""
+        return {
+            "status": "ok",
+            "version": __version__,
+            "uptime_seconds": round(time.monotonic() - self._started_at, 2),
+            "auth_required": bool(self.auth_token),
+        }
+
+    def get_readiness(self) -> dict[str, Any]:
+        """Return readiness metadata verifying scenario discovery succeeds."""
+        scenarios = self._load_discovered_scenarios()
+        return {
+            "ready": True,
+            "scenarios_discovered": len(scenarios),
+        }
+
+    def get_prometheus_metrics(self) -> str:
+        """Render Prometheus text exposition metrics."""
+        scenarios = self._load_discovered_scenarios()
+        with self._lock:
+            total = self._runs_total
+            passed = self._runs_passed
+            failed = self._runs_failed
+            last_cost = self.latest_report.total_cost_usd if self.latest_report else 0.0
+
+        lines = [
+            "# HELP agentgate_ui_runs_total Total suite executions triggered via UI.",
+            "# TYPE agentgate_ui_runs_total counter",
+            f"agentgate_ui_runs_total {total}",
+            "# HELP agentgate_ui_runs_passed_total Suite executions that passed gate.",
+            "# TYPE agentgate_ui_runs_passed_total counter",
+            f"agentgate_ui_runs_passed_total {passed}",
+            "# HELP agentgate_ui_runs_failed_total Suite executions that failed gate.",
+            "# TYPE agentgate_ui_runs_failed_total counter",
+            f"agentgate_ui_runs_failed_total {failed}",
+            "# HELP agentgate_ui_scenarios_discovered Discovered scenario YAML count.",
+            "# TYPE agentgate_ui_scenarios_discovered gauge",
+            f"agentgate_ui_scenarios_discovered {len(scenarios)}",
+            "# HELP agentgate_ui_last_run_cost_usd Total cost of latest suite report in USD.",
+            "# TYPE agentgate_ui_last_run_cost_usd gauge",
+            f"agentgate_ui_last_run_cost_usd {last_cost:.8f}",
+            "",
+        ]
+        return "\n".join(lines)
+
+    def get_workspace_snapshot(self) -> dict[str, Any]:
+        """Build JSON snapshot of scenarios, injection pack, history, and latest report."""
+        scenario_items = self._load_discovered_scenarios()
+        summaries: list[dict[str, Any]] = []
+        root_resolved = self.workspace_root.resolve()
+        for path, sc in scenario_items:
+            try:
+                rel_path = path.relative_to(root_resolved).as_posix()
+            except ValueError:
+                rel_path = path.as_posix()
+            summaries.append(
+                {
+                    "name": sc.name,
+                    "path": rel_path,
+                    "description": sc.description,
+                    "target_type": sc.target.type,
+                    "entrypoint": sc.target.entrypoint,
+                    "runs": sc.execution.runs,
+                    "min_pass_rate": sc.execution.min_pass_rate,
+                    "assertion_count": len(sc.assertions),
+                    "injection_count": len(sc.injections),
+                    "tags": sc.tags,
+                }
+            )
+
+        pack_items = [
+            {"id": p.id, "category": p.category, "payload": p.payload}
+            for p in load_injection_pack("default_v1")
+        ]
+        baseline_path = self._baseline_path()
+        history_entries = self._history.list_runs() if self.persist_history else []
+
+        with self._lock:
+            report_data = (
+                self.latest_report.model_dump(mode="json")
+                if self.latest_report is not None
+                else None
+            )
+
+        return {
+            "project": self.config.project,
+            "version": __version__,
+            "baseline_exists": baseline_path.exists(),
+            "baseline_file": self.config.baseline_file,
+            "auth_required": bool(self.auth_token),
+            "scenarios": summaries,
+            "injection_pack": pack_items,
+            "history": history_entries,
+            "latest_report": report_data,
+        }
+
+    def list_history(self) -> list[dict[str, Any]]:
+        """List stored run history summaries."""
+        return self._history.list_runs() if self.persist_history else []
+
+    def load_history_run(self, run_id: str) -> dict[str, Any]:
+        """Load a historical SuiteReport by ID and promote it to latest_report."""
+        report = self._history.load_run(run_id)
+        with self._lock:
+            self.latest_report = report
+        return report.model_dump(mode="json")
+
+    def read_scenario_yaml(self, raw_path: str) -> dict[str, str]:
+        """Read raw YAML source for a scenario inside the workspace."""
+        target = self._safe_resolve(raw_path)
+        if not target.is_file():
+            raise ConfigError(f"Scenario file not found: {raw_path}")
+        return {"path": raw_path, "content": target.read_text(encoding="utf-8")}
+
+    def run_scenarios(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Execute selected or all discovered scenarios and store the resulting report."""
+        raw_paths = payload.get("scenario_paths")
+        runs_raw = payload.get("runs")
+        cache_mode_raw = payload.get("cache_mode")
+
+        runs_override: int | None = None
+        if runs_raw is not None:
+            if isinstance(runs_raw, bool) or not isinstance(runs_raw, int) or runs_raw < 1:
+                raise ConfigError("'runs' must be an integer >= 1")
+            runs_override = runs_raw
+
+        cache_override: CacheMode | None = None
+        if cache_mode_raw is not None:
+            if cache_mode_raw not in ("off", "record", "replay", "auto"):
+                raise ConfigError("'cache_mode' must be off|record|replay|auto")
+            cache_override = cache_mode_raw
+
+        if raw_paths:
+            if not isinstance(raw_paths, list) or not all(isinstance(p, str) for p in raw_paths):
+                raise ConfigError("'scenario_paths' must be a list of path strings")
+            scenarios = [load_scenario(self._safe_resolve(p)) for p in raw_paths]
+        else:
+            scenarios = [sc for _, sc in self._load_discovered_scenarios()]
+
+        if not scenarios:
+            raise ConfigError("No scenario YAML files found in workspace")
+
+        baseline_path = self._baseline_path()
+        report = run_suite(
+            scenarios,
+            config=self.config,
+            cache_mode_override=cache_override,
+            runs_override=runs_override,
+            baseline_path=baseline_path if baseline_path.exists() else None,
+        )
+        with self._lock:
+            self.latest_report = report
+            self._runs_total += 1
+            if report.passed:
+                self._runs_passed += 1
+            else:
+                self._runs_failed += 1
+        if self.persist_history:
+            self._history.save_run(report)
+        return report.model_dump(mode="json")
+
+    def save_baseline_from_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Persist a SuiteReport as the project's baseline JSON."""
+        raw_report = payload.get("report")
+        if isinstance(raw_report, dict):
+            report = SuiteReport.model_validate(raw_report)
+        else:
+            with self._lock:
+                if self.latest_report is None:
+                    raise ConfigError("No report available to save as baseline")
+                report = self.latest_report
+
+        target = self._baseline_path()
+        save_baseline(report, target)
+        return {"saved": True, "path": self.config.baseline_file}
+
+
+def _read_static_asset(rel_path: str) -> tuple[bytes, str] | None:
+    static_root = files("agentgate.ui").joinpath("static")
+    clean = rel_path.lstrip("/") or "index.html"
+    if clean.endswith("/"):
+        clean += "index.html"
+
+    parts = [p for p in Path(clean).parts if p not in ("", ".", "..")]
+    candidate = static_root
+    for part in parts:
+        candidate = candidate.joinpath(part)
+
+    if candidate.is_file() and candidate.name != "__init__.py":
+        mime, _ = mimetypes.guess_type(candidate.name)
+        return candidate.read_bytes(), (mime or "application/octet-stream")
+
+    if "." not in Path(clean).name:
+        index_file = static_root.joinpath("index.html")
+        if index_file.is_file():
+            return index_file.read_bytes(), "text/html; charset=utf-8"
+    return None
+
+
+def _make_handler(
+    state: UIState,
+    *,
+    max_body_bytes: int = MAX_REQUEST_BODY_BYTES,
+) -> type[BaseHTTPRequestHandler]:
+    class AgentGateUIHandler(BaseHTTPRequestHandler):
+        def _write_security_headers(self, *, is_html: bool = False) -> None:
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+            if is_html:
+                self.send_header(
+                    "Content-Security-Policy",
+                    "default-src 'self'; script-src 'self'; "
+                    "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+                )
+
+        def _send_json(
+            self,
+            status: int,
+            body: Any,
+            *,
+            extra_headers: dict[str, str] | None = None,
+        ) -> None:
+            raw = json.dumps(body).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self._write_security_headers()
+            if extra_headers:
+                for k, v in extra_headers.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _require_auth(self) -> bool:
+            if state.verify_bearer(self.headers.get("Authorization")):
+                return True
+            self._send_json(
+                401,
+                {"error": "Authentication required", "auth_required": True},
+                extra_headers={"WWW-Authenticate": "Bearer"},
+            )
+            return False
+
+        def _read_json_body(self) -> dict[str, Any]:
+            raw_len = self.headers.get("Content-Length", "0")
+            try:
+                length = int(raw_len)
+            except ValueError as exc:
+                raise ConfigError("Invalid Content-Length header") from exc
+            if length < 0:
+                raise ConfigError("Negative Content-Length header")
+            if length > max_body_bytes:
+                if length <= 256 * 1024:
+                    self.rfile.read(length)
+                self.close_connection = True
+                raise _PayloadTooLargeError(f"Request body exceeds limit of {max_body_bytes} bytes")
+            if length == 0:
+                return {}
+            raw = self.rfile.read(length)
+            try:
+                parsed = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ConfigError(f"Invalid JSON request body: {exc}") from exc
+            if not isinstance(parsed, dict):
+                raise ConfigError("Request JSON body must be an object")
+            return parsed
+
+        def do_GET(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            path = parsed.path
+
+            try:
+                if path == "/api/health":
+                    self._send_json(200, state.get_health())
+                    return
+                if path == "/api/readyz":
+                    self._send_json(200, state.get_readiness())
+                    return
+                if path.startswith("/api/"):
+                    if not self._require_auth():
+                        return
+                    if path == "/api/metrics":
+                        raw_metrics = state.get_prometheus_metrics().encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+                        self.send_header("Content-Length", str(len(raw_metrics)))
+                        self._write_security_headers()
+                        self.end_headers()
+                        self.wfile.write(raw_metrics)
+                        return
+                    if path == "/api/workspace":
+                        self._send_json(200, state.get_workspace_snapshot())
+                        return
+                    if path == "/api/history":
+                        self._send_json(200, {"runs": state.list_history()})
+                        return
+                    if path.startswith("/api/history/"):
+                        run_id = path.removeprefix("/api/history/").strip("/")
+                        self._send_json(200, state.load_history_run(run_id))
+                        return
+                    if path == "/api/scenario-yaml":
+                        qs = parse_qs(parsed.query)
+                        raw_path = qs.get("path", [""])[0]
+                        if not raw_path:
+                            self._send_json(400, {"error": "Missing 'path' query parameter"})
+                            return
+                        self._send_json(200, state.read_scenario_yaml(raw_path))
+                        return
+                    self._send_json(404, {"error": f"Unknown API route: {path}"})
+                    return
+            except AgentGateError as exc:
+                self._send_json(400, {"error": str(exc)})
+                return
+            except Exception as exc:
+                logger.exception("Unhandled error handling GET %s", path)
+                self._send_json(500, {"error": f"{type(exc).__name__}: {exc}"})
+                return
+
+            asset = _read_static_asset(path)
+            if asset is None:
+                msg = (
+                    b"AgentGate UI static assets not built. Run `npm run build` inside `frontend/`."
+                )
+                self.send_response(404)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(msg)))
+                self._write_security_headers()
+                self.end_headers()
+                self.wfile.write(msg)
+                return
+
+            content, content_type = asset
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(content)))
+            self._write_security_headers(is_html=content_type.startswith("text/html"))
+            self.end_headers()
+            self.wfile.write(content)
+
+        def do_POST(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            path = parsed.path
+            if not self._require_auth():
+                return
+            try:
+                payload = self._read_json_body()
+                if path == "/api/run":
+                    self._send_json(200, state.run_scenarios(payload))
+                    return
+                if path == "/api/baseline/save":
+                    self._send_json(200, state.save_baseline_from_payload(payload))
+                    return
+                if path == "/api/report/html":
+                    raw_report = payload.get("report")
+                    if not isinstance(raw_report, dict):
+                        raise ConfigError("Missing 'report' object")
+                    report = SuiteReport.model_validate(raw_report)
+                    html_bytes = render_html_report(report).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Content-Length", str(len(html_bytes)))
+                    self._write_security_headers(is_html=True)
+                    self.end_headers()
+                    self.wfile.write(html_bytes)
+                    return
+                self._send_json(404, {"error": f"Unknown API route: {path}"})
+            except _PayloadTooLargeError as exc:
+                self._send_json(
+                    413,
+                    {"error": str(exc)},
+                    extra_headers={"Connection": "close"},
+                )
+            except (AgentGateError, ValueError) as exc:
+                self._send_json(400, {"error": str(exc)})
+            except Exception as exc:
+                logger.exception("Unhandled error handling POST %s", path)
+                self._send_json(500, {"error": f"{type(exc).__name__}: {exc}"})
+
+        def log_message(self, format: str, *args: object) -> None:
+            logger.info("%s - %s", self.address_string(), format % args)
+
+    return AgentGateUIHandler
+
+
+def create_ui_server(
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8420,
+    workspace_root: Path | None = None,
+    config_path: Path | None = None,
+    report_path: Path | None = None,
+    auth_token: str | None = None,
+    persist_history: bool = True,
+    max_body_bytes: int = MAX_REQUEST_BODY_BYTES,
+) -> tuple[ThreadingHTTPServer, UIState]:
+    """Instantiate the AgentGate local UI server and initial workspace state."""
+    root = (workspace_root or Path.cwd()).resolve()
+    cfg = load_project_config(config_path)
+
+    initial_report: SuiteReport | None = None
+    if report_path is not None:
+        if not report_path.exists():
+            raise ConfigError(f"Report file not found: {report_path}")
+        initial_report = SuiteReport.model_validate_json(report_path.read_text(encoding="utf-8"))
+
+    resolved_token = auth_token if auth_token is not None else os.environ.get("AGENTGATE_UI_TOKEN")
+    state = UIState(
+        workspace_root=root,
+        config=cfg,
+        latest_report=initial_report,
+        auth_token=resolved_token or None,
+        persist_history=persist_history,
+    )
+    handler = _make_handler(state, max_body_bytes=max_body_bytes)
+    server = _AgentGateHTTPServer((host, port), handler)
+    return server, state
+
+
+def serve_ui(
+    *,
+    host: str = "127.0.0.1",
+    port: int = 8420,
+    config_path: Path | None = None,
+    report_path: Path | None = None,
+    open_browser: bool = True,
+    auth_token: str | None = None,
+    log_level: str = "INFO",
+) -> None:
+    """Start the AgentGate UI HTTP server until interrupted."""
+    logging.basicConfig(
+        level=getattr(logging, log_level.upper(), logging.INFO),
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    )
+    server, state = create_ui_server(
+        host=host,
+        port=port,
+        config_path=config_path,
+        report_path=report_path,
+        auth_token=auth_token,
+    )
+    bound_port = server.server_address[1]
+    url = f"http://{host}:{bound_port}"
+    if host not in ("127.0.0.1", "localhost", "::1") and not state.auth_token:
+        logger.warning(
+            "AgentGate UI bound to non-loopback host %s without --auth-token / AGENTGATE_UI_TOKEN",
+            host,
+        )
+    logger.info("AgentGate UI listening on %s", url)
+
+    def _shutdown_handler(signum: int, frame: Any) -> None:
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGINT, _shutdown_handler)
+        if hasattr(signal, "SIGTERM"):
+            signal.signal(signal.SIGTERM, _shutdown_handler)
+
+    if open_browser:
+        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+    try:
+        server.serve_forever()
+    finally:
+        server.shutdown()
+        server.server_close()
