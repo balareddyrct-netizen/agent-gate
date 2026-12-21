@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
 import httpx
 
 from agentgate.errors import ConfigError
+
+logger = logging.getLogger(__name__)
+
+_DEFAULT_OPENROUTER_FREE_MODELS = [
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "mistralai/mistral-small-3.1-24b-instruct:free",
+    "google/gemma-3-27b-it:free",
+    "prime-intellect/intellect-4:free",
+]
 
 _MAX_MESSAGE_CHARS = 2000
 _MAX_HISTORY_ITEMS = 8
@@ -59,23 +69,23 @@ def _builtin_reply(message: str, context: dict[str, Any] | None) -> str:
             failures = latest.get("failed_assertions") or []
             if latest.get("passed"):
                 return (
-                    f"Your latest run **PASSED** "
+                    f"Your latest run PASSED "
                     f"({latest.get('passed_scenarios', 0)}/{latest.get('total_scenarios', 0)} "
-                    f"scenarios, total cost `${float(latest.get('total_cost_usd', 0.0)):.5f}`).\n\n"
-                    "Try enabling an injection check in **TEST → Injections** or tightening "
-                    "`max_cost_usd` / `max_steps` to stress-test your agent."
+                    f"scenarios, total cost ${float(latest.get('total_cost_usd', 0.0)):.5f}).\n\n"
+                    "Try enabling an injection check in TEST -> Injections or tightening "
+                    "max_cost_usd / max_steps to stress-test your agent."
                 )
             if failures:
-                bullet = "\n".join(f"- `{f}`" for f in failures[:8])
+                bullet = "\n".join(f"- {f}" for f in failures[:8])
                 return (
-                    "Your latest run **FAILED** these assertions:\n"
+                    "Your latest run FAILED these assertions:\n"
                     f"{bullet}\n\n"
-                    "Open **TEST → Assertions & Evidence** to inspect the exact step index and "
-                    "argument values, then open **Trace & OTel Spans** to see the full call order."
+                    "Open TEST -> Assertions & Evidence to inspect the exact step index and "
+                    "argument values, then open Trace & OTel Spans to see the full call order."
                 )
         return (
-            "No test run is loaded yet. Open **TEST**, pick a request from **Collections** "
-            "(or click **Run All Scenarios**), and then ask me to explain the result."
+            "No test run is loaded yet. Open TEST, pick a request from Collections "
+            "(or click Run All Scenarios), and then ask me to explain the result."
         )
 
     if any(k in q for k in ("yaml", "scenario", "example", "template", "write")):
@@ -157,13 +167,13 @@ def _builtin_reply(message: str, context: dict[str, Any] | None) -> str:
         )
 
     return (
-        "I'm the **AgentGate Studio Help Assistant** (currently in built-in mode — set "
-        "`OPENROUTER_API_KEY` on the server to enable live LLM replies!).\n\n"
+        "I'm the AgentGate Studio Help Assistant (currently in built-in mode — set "
+        "OPENROUTER_API_KEY on the server to enable live LLM replies).\n\n"
         "You can ask me to:\n"
-        "- **Explain last failure** from your active test run\n"
-        "- **Generate scenario YAML** with policy, PII & budget checks\n"
-        "- **List plugins** or scaffold a custom plugin\n"
-        "- **Set up GitHub Actions CI**, **multi-agent workflows**, or **Neon/OAuth**"
+        "- Explain last failure from your active test run\n"
+        "- Generate scenario YAML with policy, PII & budget checks\n"
+        "- List plugins or scaffold a custom plugin\n"
+        "- Set up GitHub Actions CI, multi-agent workflows, or Neon/OAuth"
     )
 
 
@@ -230,22 +240,32 @@ def answer_query(
     safe_history = history if isinstance(history, list) else []
     context_text = _summarize_context(context)
 
+    fallback_reason: str | None = None
     openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if openrouter_key:
-        model = os.environ.get("AGENTGATE_ASSISTANT_MODEL", "prime-intellect/intellect-4:free")
-        try:
-            reply = _call_llm(
-                provider="openrouter",
-                api_key=openrouter_key,
-                model=model,
-                endpoint="https://openrouter.ai/api/v1/chat/completions",
-                message=clean_msg,
-                context_text=context_text,
-                history=safe_history,
-            )
-            return {"reply": reply, "mode": "openrouter", "model": model}
-        except Exception:
-            pass
+        configured = os.environ.get("AGENTGATE_ASSISTANT_MODEL", "").strip()
+        candidates = (
+            [configured] + [m for m in _DEFAULT_OPENROUTER_FREE_MODELS if m != configured]
+            if configured
+            else list(_DEFAULT_OPENROUTER_FREE_MODELS)
+        )
+        errors: list[str] = []
+        for model in candidates:
+            try:
+                reply = _call_llm(
+                    provider="openrouter",
+                    api_key=openrouter_key,
+                    model=model,
+                    endpoint="https://openrouter.ai/api/v1/chat/completions",
+                    message=clean_msg,
+                    context_text=context_text,
+                    history=safe_history,
+                )
+                return {"reply": reply, "mode": "openrouter", "model": model}
+            except Exception as exc:
+                errors.append(f"{model}: {exc}")
+                logger.warning("OpenRouter assistant fallback (%s): %s", model, exc)
+        fallback_reason = errors[0] if errors else "openrouter_unavailable"
 
     openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if openai_key:
@@ -261,11 +281,15 @@ def answer_query(
                 history=safe_history,
             )
             return {"reply": reply, "mode": "openai", "model": model}
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("OpenAI assistant fallback (%s): %s", model, exc)
+            fallback_reason = fallback_reason or str(exc)
 
-    return {
+    res: dict[str, Any] = {
         "reply": _builtin_reply(clean_msg, context),
         "mode": "builtin",
         "model": "agentgate-help-v1",
     }
+    if fallback_reason:
+        res["fallback_reason"] = fallback_reason
+    return res

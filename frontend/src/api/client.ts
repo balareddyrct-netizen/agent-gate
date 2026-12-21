@@ -346,6 +346,7 @@ export interface AssistantChatResponse {
   reply: string;
   mode: "openrouter" | "openai" | "builtin";
   model: string;
+  fallback_reason?: string;
 }
 
 export async function sendAssistantMessage(

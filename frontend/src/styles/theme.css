@@ -1671,7 +1671,9 @@ dialog.mono-dialog::backdrop {
 }
 
 .help-drawer-head .btn-ghost {
+  background: transparent;
   color: var(--rail-ink);
+  border-color: var(--rail-border);
 }
 
 .help-chips {

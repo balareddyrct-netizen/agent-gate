@@ -51,7 +51,13 @@ export function HelpDrawer({ open, onClose }: HelpDrawerProps) {
       setModeLabel(res.mode.toUpperCase());
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: res.reply, meta: `${res.mode} · ${res.model}` },
+        {
+          role: "assistant",
+          content: res.reply,
+          meta: res.fallback_reason
+            ? `${res.mode} · ${res.model} (fallback: ${res.fallback_reason})`
+            : `${res.mode} · ${res.model}`,
+        },
       ]);
     } catch (err: unknown) {
       setMessages((prev) => [
