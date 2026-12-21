@@ -13,11 +13,45 @@ from agentgate.errors import ConfigError
 logger = logging.getLogger(__name__)
 
 _DEFAULT_OPENROUTER_FREE_MODELS = [
+    "openrouter/free",
     "meta-llama/llama-3.3-70b-instruct:free",
-    "mistralai/mistral-small-3.1-24b-instruct:free",
     "google/gemma-3-27b-it:free",
-    "prime-intellect/intellect-4:free",
 ]
+
+
+def _discover_live_free_models(api_key: str) -> list[str]:
+    """Query OpenRouter's live catalog for currently available $0 text models."""
+    try:
+        with httpx.Client(timeout=8.0) as client:
+            resp = client.get(
+                "https://openrouter.ai/api/v1/models",
+                headers={"Authorization": f"Bearer {api_key}"},
+            )
+        if resp.status_code >= 400:
+            return []
+        data = resp.json().get("data")
+        if not isinstance(data, list):
+            return []
+        free_ids: list[str] = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            model_id = str(item.get("id") or "")
+            raw_pricing = item.get("pricing")
+            pricing = raw_pricing if isinstance(raw_pricing, dict) else {}
+            if (
+                model_id
+                and model_id.endswith(":free")
+                and str(pricing.get("prompt", "")) in ("0", "0.0")
+                and str(pricing.get("completion", "")) in ("0", "0.0")
+            ):
+                free_ids.append(model_id)
+                if len(free_ids) >= 4:
+                    break
+        return free_ids
+    except Exception:
+        return []
+
 
 _MAX_MESSAGE_CHARS = 2000
 _MAX_HISTORY_ITEMS = 8
@@ -244,28 +278,38 @@ def answer_query(
     openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if openrouter_key:
         configured = os.environ.get("AGENTGATE_ASSISTANT_MODEL", "").strip()
-        candidates = (
-            [configured] + [m for m in _DEFAULT_OPENROUTER_FREE_MODELS if m != configured]
-            if configured
-            else list(_DEFAULT_OPENROUTER_FREE_MODELS)
-        )
+        candidates: list[str] = []
+        if configured:
+            candidates.append(configured)
+        for m in _DEFAULT_OPENROUTER_FREE_MODELS:
+            if m not in candidates:
+                candidates.append(m)
+
+        tried: set[str] = set()
         errors: list[str] = []
-        for model in candidates:
-            try:
-                reply = _call_llm(
-                    provider="openrouter",
-                    api_key=openrouter_key,
-                    model=model,
-                    endpoint="https://openrouter.ai/api/v1/chat/completions",
-                    message=clean_msg,
-                    context_text=context_text,
-                    history=safe_history,
-                )
-                return {"reply": reply, "mode": "openrouter", "model": model}
-            except Exception as exc:
-                errors.append(f"{model}: {exc}")
-                logger.warning("OpenRouter assistant fallback (%s): %s", model, exc)
-        fallback_reason = errors[0] if errors else "openrouter_unavailable"
+        for attempt_round in range(2):
+            for model in list(candidates):
+                if model in tried:
+                    continue
+                tried.add(model)
+                try:
+                    reply = _call_llm(
+                        provider="openrouter",
+                        api_key=openrouter_key,
+                        model=model,
+                        endpoint="https://openrouter.ai/api/v1/chat/completions",
+                        message=clean_msg,
+                        context_text=context_text,
+                        history=safe_history,
+                    )
+                    return {"reply": reply, "mode": "openrouter", "model": model}
+                except Exception as exc:
+                    errors.append(f"{model}: {exc}")
+                    logger.warning("OpenRouter assistant fallback (%s): %s", model, exc)
+            if attempt_round == 0:
+                live_models = _discover_live_free_models(openrouter_key)
+                candidates.extend(m for m in live_models if m not in tried)
+        fallback_reason = errors[-1] if errors else "openrouter_unavailable"
 
     openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if openai_key:
