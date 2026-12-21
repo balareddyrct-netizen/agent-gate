@@ -858,9 +858,7 @@ def _make_handler(
                     )
                     demo_mode = str(payload.get("mode") or "both")
                     demo_cache = str(state.workspace_root / ".agentgate" / "demo_cache")
-                    self._send_json(
-                        200, run_public_injection_demo(demo_mode, cache_dir=demo_cache)
-                    )
+                    self._send_json(200, run_public_injection_demo(demo_mode, cache_dir=demo_cache))
                     return
                 if path in (
                     "/api/auth/register",
