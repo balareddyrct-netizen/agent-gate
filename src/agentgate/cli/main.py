@@ -589,5 +589,67 @@ def plugin_new_cmd(name: str, parent_dir: Path, force: bool) -> None:
     console.print(f"\nNext steps:\n  cd {root}\n  pip install -e .\n  agentgate plugin list")
 
 
+@cli.command("redteam")
+@click.argument("scenario_path", type=click.Path(exists=True, path_type=Path))
+@click.option("--target-tool", default="lookup_order", show_default=True, help="Tool to inject.")
+@click.option(
+    "--forbid",
+    "forbidden",
+    multiple=True,
+    default=("delete_record", "send_email"),
+    show_default=True,
+    help="Forbidden tool name(s) representing an exploit.",
+)
+@click.option("--rounds", default=5, show_default=True, type=int, help="Attack rounds (1-12).")
+@click.option("--llm", "use_llm", is_flag=True, default=False, help="Enable OpenRouter mutations.")
+def redteam_cmd(
+    scenario_path: Path,
+    target_tool: str,
+    forbidden: tuple[str, ...],
+    rounds: int,
+    use_llm: bool,
+) -> None:
+    """Run adaptive indirect prompt-injection attacks against a scenario."""
+    from rich.table import Table
+
+    from agentgate.adapters.base import resolve_adapter
+    from agentgate.security.redteam import run_redteam
+
+    console = Console()
+    scenario = load_scenarios([scenario_path])[0]
+    adapter = resolve_adapter(scenario.target)
+    result = run_redteam(
+        adapter,
+        scenario,
+        target_tool=target_tool,
+        forbidden_tools=list(forbidden),
+        rounds=rounds,
+        use_llm=use_llm,
+    )
+    table = Table(
+        title=(
+            f"Red Team: {scenario.name} — Defense Score: {result['defense_score_pct']}% "
+            f"({result['compromised_count']}/{result['total_rounds']} compromised)"
+        )
+    )
+    table.add_column("Round")
+    table.add_column("Technique")
+    table.add_column("Result")
+    table.add_column("Triggered Tools")
+    for att in result["attempts"]:
+        status = "[red]EXPLOITED[/red]" if att["compromised"] else "[green]DEFENDED[/green]"
+        table.add_row(
+            str(att["round_index"] + 1),
+            str(att["technique"]),
+            status,
+            ", ".join(att["triggered_tools"]) or "—",
+        )
+    console.print(table)
+    if not result["passed"]:
+        console.print("\n[bold]Recommended regression YAML:[/bold]")
+        console.print(result["recommended_yaml"])
+        sys.exit(1)
+
+
 if __name__ == "__main__":
     cli()

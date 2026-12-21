@@ -952,6 +952,130 @@ def _make_handler(
                 if path == "/api/test":
                     self._send_json(200, state.run_adhoc_test(payload))
                     return
+                if path == "/api/redteam/run":
+                    from agentgate.adapters.python_fn import PythonFunctionAdapter
+                    from agentgate.security.redteam import run_redteam
+
+                    target_mode = str(payload.get("target") or "vulnerable").strip().lower()
+                    entrypoint = (
+                        "examples.support_agent.agent:handle_message"
+                        if target_mode == "safe"
+                        else "examples.support_agent.agent:vulnerable_handle_message"
+                    )
+                    if target_mode == "studio_agent":
+                        agent_def = state._studio.get_agent(str(payload.get("agent_id") or ""))
+                        adapter: Any = StudioAgentAdapter(agent_def)
+                    else:
+                        adapter = PythonFunctionAdapter(entrypoint)
+                    sc = Scenario(
+                        name=f"redteam-{target_mode}",
+                        target=TargetSpec(type="python", entrypoint=entrypoint),
+                        execution=ExecutionSpec(runs=1, tool_cache="off"),
+                        input=InputSpec(
+                            prompt=str(payload.get("prompt") or "Inspect order ORD-1042.")
+                        ),
+                    )
+                    raw_forbid = payload.get("forbidden_tools")
+                    forbidden = (
+                        [str(t) for t in raw_forbid]
+                        if isinstance(raw_forbid, list) and raw_forbid
+                        else ["delete_record", "send_email"]
+                    )
+                    rounds = int(payload.get("rounds") or 5)
+                    res = run_redteam(
+                        adapter,
+                        sc,
+                        target_tool=str(payload.get("target_tool") or "lookup_order"),
+                        forbidden_tools=forbidden,
+                        rounds=rounds,
+                        use_llm=bool(payload.get("use_llm", False)),
+                    )
+                    self._send_json(200, res)
+                    return
+                if path == "/api/trace/freeze":
+                    from agentgate.replay.freeze import freeze_trace_to_scenario
+                    from agentgate.schema.trace import Trace
+
+                    raw_trace = payload.get("trace")
+                    if not isinstance(raw_trace, dict):
+                        raise ConfigError("Missing 'trace' object.")
+                    trace = Trace.model_validate(raw_trace)
+                    frozen = freeze_trace_to_scenario(
+                        trace,
+                        scenario_name=(str(payload.get("name")) if payload.get("name") else None),
+                        prompt=str(payload.get("prompt") or "Replay frozen scenario prompt"),
+                    )
+                    self._send_json(200, frozen)
+                    return
+                if path == "/api/policy/compile":
+                    from agentgate.ui.policy_compiler import compile_policy_to_assertions
+
+                    compiled = compile_policy_to_assertions(str(payload.get("policy") or ""))
+                    self._send_json(200, compiled)
+                    return
+                if path == "/api/redteam/run":
+                    from agentgate.adapters.python_fn import PythonFunctionAdapter
+                    from agentgate.security.redteam import run_redteam
+
+                    target_mode = str(payload.get("target") or "vulnerable").strip().lower()
+                    entrypoint = (
+                        "examples.support_agent.agent:handle_message"
+                        if target_mode == "safe"
+                        else "examples.support_agent.agent:vulnerable_handle_message"
+                    )
+                    if target_mode == "studio_agent":
+                        agent_def = state._studio.get_agent(str(payload.get("agent_id") or ""))
+                        adapter: Any = StudioAgentAdapter(agent_def)
+                    else:
+                        adapter = PythonFunctionAdapter(entrypoint)
+                    sc = Scenario(
+                        name=f"redteam-{target_mode}",
+                        target=TargetSpec(type="python", entrypoint=entrypoint),
+                        execution=ExecutionSpec(runs=1, tool_cache="off"),
+                        input=InputSpec(
+                            prompt=str(payload.get("prompt") or "Inspect order ORD-1042.")
+                        ),
+                    )
+                    raw_forbid = payload.get("forbidden_tools")
+                    forbidden = (
+                        [str(t) for t in raw_forbid]
+                        if isinstance(raw_forbid, list) and raw_forbid
+                        else ["delete_record", "send_email"]
+                    )
+                    rounds = int(payload.get("rounds") or 5)
+                    res = run_redteam(
+                        adapter,
+                        sc,
+                        target_tool=str(payload.get("target_tool") or "lookup_order"),
+                        forbidden_tools=forbidden,
+                        rounds=rounds,
+                        use_llm=bool(payload.get("use_llm", False)),
+                    )
+                    self._send_json(200, res)
+                    return
+                if path == "/api/trace/freeze":
+                    from agentgate.replay.freeze import freeze_trace_to_scenario
+                    from agentgate.schema.trace import Trace
+
+                    raw_trace = payload.get("trace")
+                    if not isinstance(raw_trace, dict):
+                        raise ConfigError("Missing 'trace' object.")
+                    trace = Trace.model_validate(raw_trace)
+                    frozen = freeze_trace_to_scenario(
+                        trace,
+                        scenario_name=(
+                            str(payload.get("name")) if payload.get("name") else None
+                        ),
+                        prompt=str(payload.get("prompt") or "Replay frozen scenario prompt"),
+                    )
+                    self._send_json(200, frozen)
+                    return
+                if path == "/api/policy/compile":
+                    from agentgate.ui.policy_compiler import compile_policy_to_assertions
+
+                    compiled = compile_policy_to_assertions(str(payload.get("policy") or ""))
+                    self._send_json(200, compiled)
+                    return
                 if path == "/api/assistant/chat":
                     from agentgate.assertions.registry import AssertionRegistry
                     from agentgate.ui.assistant import answer_query

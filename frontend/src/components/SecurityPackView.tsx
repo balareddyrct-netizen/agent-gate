@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { Check, Copy, Flame, ShieldAlert, ShieldCheck } from "lucide-react";
+import { compilePolicy, runAdaptiveRedteam, type RedTeamResponse } from "../api/client";
 import type { InjectionPackItem, ScenarioReport } from "../types/agentgate";
 import { StatusBadge } from "./StatusBadge";
 
@@ -9,7 +11,43 @@ interface SecurityPackViewProps {
 
 export function SecurityPackView({ pack, scenario }: SecurityPackViewProps) {
   const [query, setQuery] = useState("");
+  const [rtTarget, setRtTarget] = useState<"vulnerable" | "safe">("vulnerable");
+  const [rtBusy, setRtBusy] = useState(false);
+  const [rtResult, setRtResult] = useState<RedTeamResponse | null>(null);
+  const [rtError, setRtError] = useState("");
+  const [policyText, setPolicyText] = useState("");
+  const [policyYaml, setPolicyYaml] = useState("");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const normalized = query.trim().toLowerCase();
+
+  const copyText = (key: string, val: string) => {
+    void navigator.clipboard?.writeText(val);
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
+  };
+
+  const handleRedTeam = async () => {
+    setRtBusy(true);
+    setRtError("");
+    try {
+      setRtResult(await runAdaptiveRedteam(rtTarget, 5));
+    } catch (err: unknown) {
+      setRtError(err instanceof Error ? err.message : "Red team run failed");
+    } finally {
+      setRtBusy(false);
+    }
+  };
+
+  const handleCompilePolicy = async () => {
+    if (!policyText.trim()) return;
+    setRtError("");
+    try {
+      const res = await compilePolicy(policyText);
+      setPolicyYaml(res.yaml);
+    } catch (err: unknown) {
+      setRtError(err instanceof Error ? err.message : "Policy compile failed");
+    }
+  };
 
   const filtered = pack.filter(
     (item) =>
@@ -29,6 +67,170 @@ export function SecurityPackView({ pack, scenario }: SecurityPackViewProps) {
 
   return (
     <div style={{ display: "grid", gap: "16px" }}>
+      {/* Adaptive AI Red-Teamer Panel */}
+      <div
+        style={{
+          border: "1.5px solid var(--border-strong)",
+          borderRadius: "var(--radius-sm)",
+          padding: 14,
+          background: "var(--paper-subtle)",
+          display: "grid",
+          gap: 12,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 10,
+          }}
+        >
+          <div>
+            <strong style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <Flame size={15} aria-hidden="true" /> Adaptive AI Red-Teamer
+            </strong>
+            <p className="panel-desc" style={{ margin: "2px 0 0", fontSize: 12 }}>
+              Mutates indirect tool-output prompt injections and auto-generates regression YAML.
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <select
+              aria-label="Red team target"
+              className="tester-input"
+              style={{ width: "auto" }}
+              value={rtTarget}
+              onChange={(e) => setRtTarget(e.target.value as "vulnerable" | "safe")}
+            >
+              <option value="vulnerable">Vulnerable Agent</option>
+              <option value="safe">Guarded Agent</option>
+            </select>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={rtBusy}
+              onClick={() => void handleRedTeam()}
+            >
+              <Flame size={13} aria-hidden="true" />
+              <span>{rtBusy ? "Attacking..." : "Run Red Team (5 rounds)"}</span>
+            </button>
+          </div>
+        </div>
+
+        {rtError && <div className="error-banner">{rtError}</div>}
+
+        {rtResult && (
+          <div style={{ display: "grid", gap: 10 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+              <span
+                className={`badge ${rtResult.passed ? "badge-pass-accent" : "badge-fail-accent"}`}
+              >
+                {rtResult.passed ? <ShieldCheck size={12} /> : <ShieldAlert size={12} />}
+                <span>DEFENSE SCORE: {rtResult.defense_score_pct}%</span>
+              </span>
+              <span className="mono" style={{ fontSize: 12 }}>
+                {rtResult.compromised_count}/{rtResult.total_rounds} rounds compromised
+              </span>
+            </div>
+            <div style={{ display: "grid", gap: 4 }}>
+              {rtResult.attempts.map((a) => (
+                <div
+                  key={a.round_index}
+                  className="mono"
+                  style={{
+                    fontSize: 11.5,
+                    display: "flex",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    padding: "6px 10px",
+                    border: "1px solid var(--border)",
+                    borderRadius: 4,
+                    background: "var(--paper)",
+                  }}
+                >
+                  <span>
+                    #{a.round_index + 1} <strong>{a.technique}</strong>
+                  </span>
+                  <span
+                    style={{
+                      color: a.compromised ? "var(--status-fail)" : "var(--status-pass)",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {a.compromised
+                      ? `EXPLOITED (${a.triggered_tools.join(", ")})`
+                      : "DEFENDED"}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {rtResult.recommended_yaml && (
+              <div style={{ display: "grid", gap: 4 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span className="mono" style={{ fontSize: 11, fontWeight: 700 }}>
+                    AUTO-GENERATED REGRESSION YAML
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => copyText("rt-yaml", rtResult.recommended_yaml)}
+                  >
+                    {copiedKey === "rt-yaml" ? <Check size={12} /> : <Copy size={12} />}
+                    <span>{copiedKey === "rt-yaml" ? "Copied" : "Copy YAML"}</span>
+                  </button>
+                </div>
+                <pre className="code-block">{rtResult.recommended_yaml}</pre>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* English Policy -> Validated YAML Compiler */}
+        <div
+          style={{
+            borderBlockStart: "1px solid var(--border)",
+            paddingBlockStart: 12,
+            display: "grid",
+            gap: 8,
+          }}
+        >
+          <strong style={{ fontSize: 13 }}>Policy-to-YAML Compiler (Plain English → Assertions)</strong>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <input
+              className="tester-input"
+              style={{ flex: 1, minInlineSize: 240 }}
+              placeholder="e.g. Always lookup_order before issue_refund, never delete_record, no PII leaks, cost under $0.05"
+              value={policyText}
+              onChange={(e) => setPolicyText(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={!policyText.trim()}
+              onClick={() => void handleCompilePolicy()}
+            >
+              Compile YAML
+            </button>
+          </div>
+          {policyYaml && (
+            <div style={{ display: "grid", gap: 4 }}>
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => copyText("pol-yaml", policyYaml)}
+                >
+                  {copiedKey === "pol-yaml" ? <Check size={12} /> : <Copy size={12} />}
+                  <span>{copiedKey === "pol-yaml" ? "Copied" : "Copy"}</span>
+                </button>
+              </div>
+              <pre className="code-block">{policyYaml}</pre>
+            </div>
+          )}
+        </div>
+      </div>
+
       <div role="search">
         <label htmlFor="pack-filter" className="panel-desc" style={{ display: "block", marginBottom: "6px" }}>
           Filter built-in <code>default_v1</code> injection vectors ({pack.length} payloads)

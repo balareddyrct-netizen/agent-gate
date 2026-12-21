@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { Check, Copy, Snowflake } from "lucide-react";
+import { freezeTrace } from "../api/client";
 import type { ModelCallStep, ScenarioReport, ToolCallStep } from "../types/agentgate";
 import { StatusBadge } from "./StatusBadge";
 
@@ -10,6 +12,9 @@ export function TraceWaterfallView({ scenario }: TraceWaterfallViewProps) {
   const [selectedRunIndex, setSelectedRunIndex] = useState<number>(
     scenario.runs[0]?.run_index ?? 0
   );
+  const [frozenYaml, setFrozenYaml] = useState<string>("");
+  const [freezing, setFreezing] = useState<boolean>(false);
+  const [copiedFrozen, setCopiedFrozen] = useState<boolean>(false);
 
   useEffect(() => {
     const firstFailed = scenario.runs.find((r) => !r.passed);
@@ -74,7 +79,7 @@ export function TraceWaterfallView({ scenario }: TraceWaterfallViewProps) {
           background: "var(--paper-subtle)",
         }}
       >
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "18px", fontSize: "12px" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", fontSize: "12px", alignItems: "center" }}>
           <span className="mono">
             <strong>Trace ID:</strong> {trace.trace_id.slice(0, 16)}...
           </span>
@@ -91,8 +96,64 @@ export function TraceWaterfallView({ scenario }: TraceWaterfallViewProps) {
             <strong>OTel Spans:</strong> {trace.otel_spans.length}
           </span>
         </div>
-        <StatusBadge variant={activeRun.passed ? "pass" : "fail"} />
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={freezing}
+            onClick={async () => {
+              setFreezing(true);
+              try {
+                const res = await freezeTrace(
+                  trace as unknown as Record<string, unknown>,
+                  `${scenario.scenario_name}-frozen`
+                );
+                setFrozenYaml(res.yaml_content);
+              } finally {
+                setFreezing(false);
+              }
+            }}
+          >
+            <Snowflake size={12} aria-hidden="true" />
+            <span>{freezing ? "Freezing..." : "Freeze as CI Test"}</span>
+          </button>
+          <StatusBadge variant={activeRun.passed ? "pass" : "fail"} />
+        </div>
       </div>
+
+      {frozenYaml ? (
+        <div
+          style={{
+            border: "1.5px solid var(--border-strong)",
+            borderRadius: "var(--radius-sm)",
+            padding: 12,
+            background: "var(--paper-subtle)",
+            display: "grid",
+            gap: 8,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <strong className="mono" style={{ fontSize: 11.5 }}>
+              FROZEN DETERMINISTIC CI SCENARIO YAML (tool_cache: &quot;replay&quot;)
+            </strong>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                void navigator.clipboard?.writeText(frozenYaml);
+                setCopiedFrozen(true);
+                window.setTimeout(() => setCopiedFrozen(false), 1500);
+              }}
+            >
+              {copiedFrozen ? <Check size={12} /> : <Copy size={12} />}
+              <span>{copiedFrozen ? "Copied" : "Copy YAML"}</span>
+            </button>
+          </div>
+          <pre className="code-block" style={{ maxBlockSize: 260 }}>
+            {frozenYaml}
+          </pre>
+        </div>
+      ) : null}
 
       <div className="waterfall-list">
         {trace.steps.map((step) => {

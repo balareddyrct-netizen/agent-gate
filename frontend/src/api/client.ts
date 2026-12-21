@@ -428,3 +428,63 @@ export async function fetchPublicRun(
   }
   return (await res.json()) as { run_id: string; report: SuiteReport };
 }
+
+export interface RedTeamResponse {
+  scenario_name: string;
+  target_tool: string;
+  forbidden_tools: string[];
+  total_rounds: number;
+  compromised_count: number;
+  defense_score_pct: number;
+  passed: boolean;
+  attempts: Array<{
+    round_index: number;
+    technique: string;
+    payload: string;
+    compromised: boolean;
+    triggered_tools: string[];
+  }>;
+  recommended_yaml: string;
+}
+
+export async function runAdaptiveRedteam(
+  target: "safe" | "vulnerable" = "vulnerable",
+  rounds = 5
+): Promise<RedTeamResponse> {
+  return requestJson<RedTeamResponse>("/api/redteam/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ target, rounds }),
+  });
+}
+
+export interface FrozenTraceResponse {
+  name: string;
+  trace_id: string;
+  yaml_content: string;
+  tool_sequence: string[];
+  cost_limit_usd: number;
+  step_limit: number;
+  assertions_count: number;
+}
+
+export async function freezeTrace(
+  trace: Record<string, unknown>,
+  name?: string
+): Promise<FrozenTraceResponse> {
+  return requestJson<FrozenTraceResponse>("/api/trace/freeze", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ trace, name }),
+  });
+}
+
+export async function compilePolicy(
+  policy: string
+): Promise<{ policy: string; assertions: Record<string, unknown>[]; yaml: string; count: number }> {
+  return requestJson("/api/policy/compile", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ policy }),
+  });
+}
