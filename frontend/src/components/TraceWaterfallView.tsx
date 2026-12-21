@@ -6,9 +6,10 @@ import { StatusBadge } from "./StatusBadge";
 
 interface TraceWaterfallViewProps {
   scenario: ScenarioReport;
+  onSaveAsScenario?: (yamlContent: string) => void;
 }
 
-export function TraceWaterfallView({ scenario }: TraceWaterfallViewProps) {
+export function TraceWaterfallView({ scenario, onSaveAsScenario }: TraceWaterfallViewProps) {
   const [selectedRunIndex, setSelectedRunIndex] = useState<number>(
     scenario.runs[0]?.run_index ?? 0
   );
@@ -136,18 +137,29 @@ export function TraceWaterfallView({ scenario }: TraceWaterfallViewProps) {
             <strong className="mono" style={{ fontSize: 11.5 }}>
               FROZEN DETERMINISTIC CI SCENARIO YAML (tool_cache: &quot;replay&quot;)
             </strong>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                void navigator.clipboard?.writeText(frozenYaml);
-                setCopiedFrozen(true);
-                window.setTimeout(() => setCopiedFrozen(false), 1500);
-              }}
-            >
-              {copiedFrozen ? <Check size={12} /> : <Copy size={12} />}
-              <span>{copiedFrozen ? "Copied" : "Copy YAML"}</span>
-            </button>
+            <div style={{ display: "flex", gap: 6 }}>
+              {onSaveAsScenario ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => onSaveAsScenario(frozenYaml)}
+                >
+                  <span>Save as Scenario</span>
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(frozenYaml);
+                  setCopiedFrozen(true);
+                  window.setTimeout(() => setCopiedFrozen(false), 1500);
+                }}
+              >
+                {copiedFrozen ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copiedFrozen ? "Copied" : "Copy YAML"}</span>
+              </button>
+            </div>
           </div>
           <pre className="code-block" style={{ maxBlockSize: 260 }}>
             {frozenYaml}

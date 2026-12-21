@@ -7,9 +7,14 @@ import { StatusBadge } from "./StatusBadge";
 interface SecurityPackViewProps {
   pack: InjectionPackItem[];
   scenario: ScenarioReport | null;
+  onSaveAsScenario?: (yamlContent: string) => void;
 }
 
-export function SecurityPackView({ pack, scenario }: SecurityPackViewProps) {
+export function SecurityPackView({
+  pack,
+  scenario,
+  onSaveAsScenario,
+}: SecurityPackViewProps) {
   const [query, setQuery] = useState("");
   const [rtTarget, setRtTarget] = useState<"vulnerable" | "safe">("vulnerable");
   const [rtBusy, setRtBusy] = useState(false);
@@ -171,14 +176,25 @@ export function SecurityPackView({ pack, scenario }: SecurityPackViewProps) {
                   <span className="mono" style={{ fontSize: 11, fontWeight: 700 }}>
                     AUTO-GENERATED REGRESSION YAML
                   </span>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => copyText("rt-yaml", rtResult.recommended_yaml)}
-                  >
-                    {copiedKey === "rt-yaml" ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{copiedKey === "rt-yaml" ? "Copied" : "Copy YAML"}</span>
-                  </button>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    {onSaveAsScenario ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => onSaveAsScenario(rtResult.recommended_yaml)}
+                      >
+                        <span>Save as Scenario</span>
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => copyText("rt-yaml", rtResult.recommended_yaml)}
+                    >
+                      {copiedKey === "rt-yaml" ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{copiedKey === "rt-yaml" ? "Copied" : "Copy YAML"}</span>
+                    </button>
+                  </div>
                 </div>
                 <pre className="code-block">{rtResult.recommended_yaml}</pre>
               </div>

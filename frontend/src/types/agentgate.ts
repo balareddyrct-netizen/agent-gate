@@ -151,6 +151,7 @@ export interface SuiteReport {
 }
 
 export interface ScenarioSummary {
+  id?: string;
   name: string;
   path: string;
   description: string;
@@ -161,6 +162,24 @@ export interface ScenarioSummary {
   assertion_count: number;
   injection_count: number;
   tags: string[];
+  source?: "file" | "custom";
+}
+
+export interface CustomScenarioRecord {
+  id: string;
+  name: string;
+  description: string;
+  scenario: Record<string, unknown>;
+  yaml_content: string;
+  updated_at?: string;
+}
+
+export interface GeneratedScenarioResponse {
+  scenario: Record<string, unknown>;
+  yaml_content: string;
+  mode: "openrouter" | "rule_engine";
+  model: string;
+  warnings: string[];
 }
 
 export interface InjectionPackItem {
@@ -246,5 +265,6 @@ export interface WorkspaceSnapshot {
   studio_tools?: string[];
   studio_agents?: AgentDefinition[];
   studio_workflows?: WorkflowDefinition[];
+  custom_scenarios?: CustomScenarioRecord[];
   latest_report: SuiteReport | null;
 }

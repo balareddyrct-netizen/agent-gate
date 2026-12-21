@@ -1,6 +1,8 @@
 import type {
   AgentDefinition,
   CacheMode,
+  CustomScenarioRecord,
+  GeneratedScenarioResponse,
   HistoryEntry,
   SuiteReport,
   WorkflowDefinition,
@@ -486,5 +488,50 @@ export async function compilePolicy(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ policy }),
+  });
+}
+
+export async function saveCustomScenario(payload: {
+  id?: string;
+  scenario?: Record<string, unknown>;
+  yaml_content?: string;
+}): Promise<CustomScenarioRecord> {
+  return requestJson<CustomScenarioRecord>("/api/scenarios/custom", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteCustomScenario(scenarioId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(
+    `/api/scenarios/custom/${encodeURIComponent(scenarioId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function validateScenarioYaml(yamlContent: string): Promise<{
+  valid: boolean;
+  scenario: Record<string, unknown>;
+  yaml_content: string;
+}> {
+  return requestJson("/api/scenarios/validate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ yaml_content: yamlContent }),
+  });
+}
+
+export async function generateScenario(payload: {
+  description: string;
+  target_type: "python" | "http";
+  entrypoint: string;
+  sample_prompt?: string;
+  use_ai?: boolean;
+}): Promise<GeneratedScenarioResponse> {
+  return requestJson<GeneratedScenarioResponse>("/api/scenarios/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
   });
 }

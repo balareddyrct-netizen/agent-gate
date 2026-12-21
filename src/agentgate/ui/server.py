@@ -15,6 +15,7 @@ import time
 import uuid
 import webbrowser
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -40,6 +41,8 @@ from agentgate.builder import (
 from agentgate.errors import AgentGateError, ConfigError
 from agentgate.reports.html_report import render_html_report
 from agentgate.runner import RunHistoryStore, SuiteReport, run_suite, save_baseline
+from agentgate.runner.baseline import compare_with_baseline
+from agentgate.runner.executor import run_scenario
 from agentgate.schema.config import AgentGateConfig, load_project_config
 from agentgate.schema.scenario import (
     AssertionSpec,
@@ -52,6 +55,13 @@ from agentgate.schema.scenario import (
     load_scenario,
 )
 from agentgate.security import load_injection_pack
+from agentgate.trace.pricing import PriceTable
+from agentgate.ui.custom_scenarios import (
+    STUDIO_AGENT_PREFIX,
+    STUDIO_WORKFLOW_PREFIX,
+    CustomScenarioStore,
+    validate_scenario_yaml,
+)
 
 logger = logging.getLogger("agentgate.ui")
 
@@ -124,17 +134,21 @@ class UIState:
             hist_path = self.workspace_root / hist_path
         self._history = RunHistoryStore(hist_path)
         self._studio = StudioStore(hist_path.parent / "studio", seed_defaults=True)
+        self._custom_scenarios = CustomScenarioStore(hist_path.parent / "custom_scenarios")
         self._accounts = create_account_store(hist_path.parent / "accounts")
         self._rate_limiter = RateLimiter()
         self._otp = OtpManager()
         self._oauth = OAuthService()
-        # Hydrate Studio agents/workflows from Postgres when DATABASE_URL is active.
+        # Hydrate Studio agents/workflows & custom scenarios from Postgres when active.
         if getattr(self._accounts, "backend_name", "") == "postgres":
             with contextlib.suppress(Exception):
                 for raw_ag in self._accounts.list_studio_agents():
                     self._studio.save_agent(raw_ag)
                 for raw_wf in self._accounts.list_studio_workflows():
                     self._studio.save_workflow(raw_wf)
+                pg_custom = self._accounts.list_custom_scenarios()
+                if pg_custom:
+                    self._custom_scenarios.hydrate(pg_custom)
         if self.latest_report is None and self.persist_history:
             entries = self.list_history()
             if entries:
@@ -264,6 +278,27 @@ class UIState:
                     "assertion_count": len(sc.assertions),
                     "injection_count": len(sc.injections),
                     "tags": sc.tags,
+                    "source": "file",
+                }
+            )
+
+        custom_records = self._custom_scenarios.list_scenarios()
+        for rec in custom_records:
+            sc_obj = Scenario.model_validate(rec["scenario"])
+            summaries.append(
+                {
+                    "id": str(rec["id"]),
+                    "name": sc_obj.name,
+                    "path": f"custom:{rec['id']}",
+                    "description": sc_obj.description,
+                    "target_type": sc_obj.target.type,
+                    "entrypoint": sc_obj.target.entrypoint,
+                    "runs": sc_obj.execution.runs,
+                    "min_pass_rate": sc_obj.execution.min_pass_rate,
+                    "assertion_count": len(sc_obj.assertions),
+                    "injection_count": len(sc_obj.injections),
+                    "tags": sc_obj.tags,
+                    "source": "custom",
                 }
             )
 
@@ -296,6 +331,7 @@ class UIState:
             "studio_tools": list(BUILTIN_STUDIO_TOOLS),
             "studio_agents": [a.model_dump(mode="json") for a in self._studio.list_agents()],
             "studio_workflows": [w.model_dump(mode="json") for w in self._studio.list_workflows()],
+            "custom_scenarios": custom_records,
             "latest_report": report_data,
         }
 
@@ -342,11 +378,25 @@ class UIState:
         return {"run_id": run_id, "report": scrubbed}
 
     def read_scenario_yaml(self, raw_path: str) -> dict[str, str]:
-        """Read raw YAML source for a scenario inside the workspace."""
+        """Read raw YAML source for a file or custom scenario inside the workspace."""
+        if raw_path.startswith("custom:"):
+            sc_id = raw_path.removeprefix("custom:").strip()
+            rec = self._custom_scenarios.get_scenario(sc_id)
+            return {"path": raw_path, "content": str(rec["yaml_content"])}
         target = self._safe_resolve(raw_path)
         if not target.is_file():
             raise ConfigError(f"Scenario file not found: {raw_path}")
         return {"path": raw_path, "content": target.read_text(encoding="utf-8")}
+
+    def _adapter_for_scenario(self, sc: Scenario) -> Any:
+        ep = sc.target.entrypoint
+        if ep.startswith(STUDIO_AGENT_PREFIX):
+            agent_def = self._studio.get_agent(ep.removeprefix(STUDIO_AGENT_PREFIX))
+            return StudioAgentAdapter(agent_def)
+        if ep.startswith(STUDIO_WORKFLOW_PREFIX):
+            wf_def = self._studio.get_workflow(ep.removeprefix(STUDIO_WORKFLOW_PREFIX))
+            return StudioWorkflowAdapter(wf_def, self._studio)
+        return None
 
     def run_scenarios(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Execute selected or all discovered scenarios and store the resulting report."""
@@ -369,21 +419,77 @@ class UIState:
         if raw_paths:
             if not isinstance(raw_paths, list) or not all(isinstance(p, str) for p in raw_paths):
                 raise ConfigError("'scenario_paths' must be a list of path strings")
-            scenarios = [load_scenario(self._safe_resolve(p)) for p in raw_paths]
+            scenarios = []
+            for p in raw_paths:
+                if p.startswith("custom:"):
+                    rec = self._custom_scenarios.get_scenario(p.removeprefix("custom:").strip())
+                    scenarios.append(Scenario.model_validate(rec["scenario"]))
+                else:
+                    scenarios.append(load_scenario(self._safe_resolve(p)))
         else:
             scenarios = [sc for _, sc in self._load_discovered_scenarios()]
+            for rec in self._custom_scenarios.list_scenarios():
+                with contextlib.suppress(Exception):
+                    scenarios.append(Scenario.model_validate(rec["scenario"]))
 
         if not scenarios:
             raise ConfigError("No scenario YAML files found in workspace")
 
         baseline_path = self._baseline_path()
-        report = run_suite(
-            scenarios,
-            config=self.config,
-            cache_mode_override=cache_override,
-            runs_override=runs_override,
-            baseline_path=baseline_path if baseline_path.exists() else None,
-        )
+        adapters = [self._adapter_for_scenario(sc) for sc in scenarios]
+        if any(a is not None for a in adapters):
+            from agentgate.assertions.registry import AssertionRegistry
+
+            reg = AssertionRegistry.default()
+            prices = PriceTable.load_default(
+                pricing_file=self.config.pricing_file,
+                overrides=self.config.pricing_overrides,
+            )
+            sc_reports = [
+                run_scenario(
+                    sc,
+                    config=self.config,
+                    price_table=prices,
+                    registry=reg,
+                    cache_mode_override=cache_override,
+                    runs_override=runs_override,
+                    adapter_override=adp,
+                )
+                for sc, adp in zip(scenarios, adapters, strict=True)
+            ]
+            deltas = (
+                compare_with_baseline(
+                    sc_reports,
+                    baseline_path=baseline_path,
+                    thresholds=self.config.baseline_thresholds,
+                )
+                if baseline_path.exists()
+                else []
+            )
+            passed_sc = sum(1 for r in sc_reports if r.passed)
+            failed_sc = len(sc_reports) - passed_sc
+            suite_ok = failed_sc == 0 and all(d.passed for d in deltas)
+            report = SuiteReport(
+                generated_at=datetime.now(UTC).isoformat(),
+                agentgate_version=__version__,
+                total_scenarios=len(sc_reports),
+                passed_scenarios=passed_sc,
+                failed_scenarios=failed_sc,
+                total_runs=sum(r.total_runs for r in sc_reports),
+                total_cost_usd=round(sum(r.total_cost_usd for r in sc_reports), 8),
+                scenarios=sc_reports,
+                baseline_deltas=deltas,
+                passed=suite_ok,
+                exit_code=0 if suite_ok else 1,
+            )
+        else:
+            report = run_suite(
+                scenarios,
+                config=self.config,
+                cache_mode_override=cache_override,
+                runs_override=runs_override,
+                baseline_path=baseline_path if baseline_path.exists() else None,
+            )
         with self._lock:
             self.latest_report = report
             self._runs_total += 1
@@ -763,6 +869,11 @@ def _make_handler(
                         ]
                         self._send_json(200, {"environments": envs})
                         return
+                    if path == "/api/scenarios/custom":
+                        self._send_json(
+                            200, {"scenarios": state._custom_scenarios.list_scenarios()}
+                        )
+                        return
                     if path == "/api/studio/agents":
                         self._send_json(
                             200,
@@ -1041,6 +1152,78 @@ def _make_handler(
                     )
                     self._send_json(200, res)
                     return
+                if path == "/api/scenarios/custom":
+                    saved_sc = state._custom_scenarios.save_scenario(payload)
+                    if getattr(state._accounts, "backend_name", "") == "postgres":
+                        with contextlib.suppress(Exception):
+                            state._accounts.save_custom_scenario(saved_sc)
+                    self._send_json(200, saved_sc)
+                    return
+                if path == "/api/scenarios/validate":
+                    _, sc_dict, norm_yaml = validate_scenario_yaml(
+                        str(payload.get("yaml_content") or "")
+                    )
+                    self._send_json(
+                        200, {"valid": True, "scenario": sc_dict, "yaml_content": norm_yaml}
+                    )
+                    return
+                if path == "/api/scenarios/generate":
+                    from agentgate.ui.scenario_generator import generate_scenario_from_text
+
+                    state._rate_limiter.check(
+                        f"scgen:{client_ip}", max_requests=20, window_seconds=60.0
+                    )
+                    gen_res = generate_scenario_from_text(
+                        str(payload.get("description") or ""),
+                        target_type=str(payload.get("target_type") or "python"),
+                        entrypoint=str(
+                            payload.get("entrypoint")
+                            or "examples.support_agent.agent:handle_message"
+                        ),
+                        sample_prompt=(
+                            str(payload["sample_prompt"]) if payload.get("sample_prompt") else None
+                        ),
+                        use_ai=bool(payload.get("use_ai", True)),
+                    )
+                    self._send_json(200, gen_res)
+                    return
+                if path == "/api/scenarios/custom":
+                    saved_sc = state._custom_scenarios.save_scenario(payload)
+                    if getattr(state._accounts, "backend_name", "") == "postgres":
+                        with contextlib.suppress(Exception):
+                            state._accounts.save_custom_scenario(saved_sc)
+                    self._send_json(200, saved_sc)
+                    return
+                if path == "/api/scenarios/validate":
+                    _, sc_dict, norm_yaml = validate_scenario_yaml(
+                        str(payload.get("yaml_content") or "")
+                    )
+                    self._send_json(
+                        200, {"valid": True, "scenario": sc_dict, "yaml_content": norm_yaml}
+                    )
+                    return
+                if path == "/api/scenarios/generate":
+                    from agentgate.ui.scenario_generator import generate_scenario_from_text
+
+                    state._rate_limiter.check(
+                        f"scgen:{client_ip}", max_requests=20, window_seconds=60.0
+                    )
+                    gen_res = generate_scenario_from_text(
+                        str(payload.get("description") or ""),
+                        target_type=str(payload.get("target_type") or "python"),
+                        entrypoint=str(
+                            payload.get("entrypoint")
+                            or "examples.support_agent.agent:handle_message"
+                        ),
+                        sample_prompt=(
+                            str(payload["sample_prompt"])
+                            if payload.get("sample_prompt")
+                            else None
+                        ),
+                        use_ai=bool(payload.get("use_ai", True)),
+                    )
+                    self._send_json(200, gen_res)
+                    return
                 if path == "/api/studio/agents":
                     saved_agent = state._studio.save_agent(payload)
                     agent_dict = saved_agent.model_dump(mode="json")
@@ -1121,6 +1304,14 @@ def _make_handler(
                     deleted = state._accounts.delete_workspace(
                         ws_id, user_id=user.id if user is not None else None
                     )
+                    self._send_json(200 if deleted else 404, {"deleted": deleted})
+                    return
+                if path.startswith("/api/scenarios/custom/"):
+                    sc_id = path.removeprefix("/api/scenarios/custom/").strip("/")
+                    deleted = state._custom_scenarios.delete_scenario(sc_id)
+                    if deleted and getattr(state._accounts, "backend_name", "") == "postgres":
+                        with contextlib.suppress(Exception):
+                            state._accounts.delete_custom_scenario(sc_id)
                     self._send_json(200 if deleted else 404, {"deleted": deleted})
                     return
                 if path.startswith("/api/studio/agents/"):

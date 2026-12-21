@@ -10,12 +10,15 @@ import {
   HelpCircle,
   History,
   Lock,
+  Pencil,
   Play,
+  Plus,
   Puzzle,
   Send,
   Shield,
   SlidersHorizontal,
   Terminal,
+  Trash2,
   Upload,
   User,
   X,
@@ -23,6 +26,7 @@ import {
 import {
   AuthRequiredError,
   createWorkspace,
+  deleteCustomScenario,
   deleteStudioAgent,
   deleteStudioWorkflow,
   deleteWorkspace,
@@ -42,6 +46,7 @@ import {
   registerAccount,
   runAdhocTest,
   saveBaselineFromReport,
+  saveCustomScenario,
   saveStudioAgent,
   saveStudioWorkflow,
   saveWorkspaceEnv,
@@ -63,6 +68,7 @@ import { HistoryView } from "./components/HistoryView";
 import { ImportModal } from "./components/ImportModal";
 import { LoginPage } from "./components/LoginPage";
 import { PluginsView } from "./components/PluginsView";
+import { ScenarioBuilderModal } from "./components/ScenarioBuilderModal";
 import { SecurityPackView } from "./components/SecurityPackView";
 import { ShowcasePage } from "./components/ShowcasePage";
 import { StatusBadge } from "./components/StatusBadge";
@@ -86,6 +92,7 @@ import {
 import type {
   AgentDefinition,
   CacheMode,
+  CustomScenarioRecord,
   HistoryEntry,
   ScenarioReport,
   SuiteReport,
@@ -124,6 +131,9 @@ export function App() {
   const [accountOpen, setAccountOpen] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState<boolean>(false);
   const [cmdkOpen, setCmdkOpen] = useState<boolean>(false);
+  const [builderOpen, setBuilderOpen] = useState<boolean>(false);
+  const [editingScenario, setEditingScenario] = useState<CustomScenarioRecord | null>(null);
+  const [builderInitialYaml, setBuilderInitialYaml] = useState<string>("");
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
   const [accountWorkspaces, setAccountWorkspaces] = useState<AccountWorkspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>("");
@@ -788,9 +798,32 @@ export function App() {
           </section>
 
           <section aria-label="Discovered scenarios">
-            <h2 className="rail-section-title">
-              Scenarios ({filteredScenarios.length})
-            </h2>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 6,
+                marginBottom: 8,
+              }}
+            >
+              <h2 className="rail-section-title" style={{ margin: 0 }}>
+                Scenarios ({filteredScenarios.length})
+              </h2>
+              <button
+                type="button"
+                className="btn btn-sm"
+                style={{ padding: "3px 8px", fontSize: 11 }}
+                onClick={() => {
+                  setEditingScenario(null);
+                  setBuilderInitialYaml("");
+                  setBuilderOpen(true);
+                }}
+              >
+                <Plus size={12} aria-hidden="true" />
+                <span>New</span>
+              </button>
+            </div>
             <div role="search" style={{ display: "block", marginBottom: "10px" }}>
               <input
                 type="search"
@@ -826,6 +859,79 @@ export function App() {
                         <span>{item.assertion_count} rules</span>
                         {item.injection_count > 0 ? (
                           <span>{item.injection_count} inj</span>
+                        ) : null}
+                        {item.source === "custom" && item.id ? (
+                          <>
+                            <span
+                              className="badge badge-replayed"
+                              style={{ fontSize: 9, padding: "1px 4px" }}
+                            >
+                              CUSTOM
+                            </span>
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Edit ${item.name}`}
+                              title="Edit scenario"
+                              style={{ display: "inline-flex", marginLeft: "auto" }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const found = workspace?.custom_scenarios?.find(
+                                  (c) => c.id === item.id
+                                );
+                                if (found) {
+                                  setEditingScenario(found);
+                                  setBuilderInitialYaml("");
+                                  setBuilderOpen(true);
+                                }
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  const found = workspace?.custom_scenarios?.find(
+                                    (c) => c.id === item.id
+                                  );
+                                  if (found) {
+                                    setEditingScenario(found);
+                                    setBuilderInitialYaml("");
+                                    setBuilderOpen(true);
+                                  }
+                                }
+                              }}
+                            >
+                              <Pencil size={11} />
+                            </span>
+                            <span
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`Delete ${item.name}`}
+                              title="Delete scenario"
+                              style={{ display: "inline-flex" }}
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                try {
+                                  await deleteCustomScenario(item.id!);
+                                  setStatusNote(`Deleted scenario "${item.name}".`);
+                                  await loadWorkspaceSnapshot();
+                                } catch (err: unknown) {
+                                  setErrorMsg(
+                                    err instanceof Error ? err.message : "Delete failed"
+                                  );
+                                }
+                              }}
+                              onKeyDown={async (e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  await deleteCustomScenario(item.id!);
+                                  await loadWorkspaceSnapshot();
+                                }
+                              }}
+                            >
+                              <Trash2 size={11} />
+                            </span>
+                          </>
                         ) : null}
                       </div>
                     </button>
@@ -989,6 +1095,7 @@ export function App() {
                       "assertions",
                       "trace",
                       "security",
+                      "plugins",
                       "baseline",
                       "history",
                     ];
@@ -1175,7 +1282,14 @@ export function App() {
 
                 {activeTab === "trace" ? (
                   activeScenarioReport ? (
-                    <TraceWaterfallView scenario={activeScenarioReport} />
+                    <TraceWaterfallView
+                      scenario={activeScenarioReport}
+                      onSaveAsScenario={(yaml) => {
+                        setEditingScenario(null);
+                        setBuilderInitialYaml(yaml);
+                        setBuilderOpen(true);
+                      }}
+                    />
                   ) : (
                     <div className="empty-state">
                       <strong>No traces captured yet</strong>
@@ -1191,6 +1305,11 @@ export function App() {
                   <SecurityPackView
                     pack={workspace?.injection_pack ?? []}
                     scenario={activeScenarioReport}
+                    onSaveAsScenario={(yaml) => {
+                      setEditingScenario(null);
+                      setBuilderInitialYaml(yaml);
+                      setBuilderOpen(true);
+                    }}
                   />
                 ) : null}
 
@@ -1346,11 +1465,32 @@ export function App() {
           }}
         />
         <HelpDrawer open={helpOpen} onClose={() => setHelpOpen(false)} />
+        <ScenarioBuilderModal
+          open={builderOpen}
+          editingRecord={editingScenario}
+          initialYaml={builderInitialYaml}
+          plugins={workspace?.plugins ?? []}
+          studioAgents={studioAgents}
+          studioWorkflows={studioWorkflows}
+          onClose={() => setBuilderOpen(false)}
+          onSave={async (payload, runNow) => {
+            const saved = await saveCustomScenario(payload);
+            setStatusNote(`Saved scenario "${saved.name}".`);
+            await loadWorkspaceSnapshot();
+            setSelectedScenarioName(saved.name);
+            if (runNow) {
+              setAppMode("test");
+              setActiveTab("assertions");
+              await handleRun([`custom:${saved.id}`]);
+            }
+          }}
+        />
         <CommandPalette
           open={cmdkOpen}
           onClose={() => setCmdkOpen(false)}
           items={
             [
+              { id: "act-new-sc", label: "New Scenario (AI / Manual)", group: "Action", action: () => { setEditingScenario(null); setBuilderInitialYaml(""); setBuilderOpen(true); } },
               { id: "mode-build", label: "Switch to BUILD Studio", group: "Mode", action: () => setAppMode("build") },
               { id: "mode-test", label: "Switch to TEST Workbench", group: "Mode", action: () => setAppMode("test") },
               { id: "tab-tester", label: "Open Request Workbench", group: "Test", action: () => { setAppMode("test"); setActiveTab("tester"); } },
