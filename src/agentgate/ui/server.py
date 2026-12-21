@@ -1063,9 +1063,7 @@ def _make_handler(
                     trace = Trace.model_validate(raw_trace)
                     frozen = freeze_trace_to_scenario(
                         trace,
-                        scenario_name=(
-                            str(payload.get("name")) if payload.get("name") else None
-                        ),
+                        scenario_name=(str(payload.get("name")) if payload.get("name") else None),
                         prompt=str(payload.get("prompt") or "Replay frozen scenario prompt"),
                     )
                     self._send_json(200, frozen)
