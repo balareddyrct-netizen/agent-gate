@@ -6,6 +6,7 @@ import hmac
 import json
 import re
 import secrets
+import threading
 import time
 import uuid
 from typing import Any
@@ -63,6 +64,36 @@ CREATE TABLE IF NOT EXISTS ag_environments (
     variables TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS ag_collections (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES ag_workspaces(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    requests TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ag_studio_agents (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'global',
+    payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ag_studio_workflows (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'global',
+    payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ag_run_history (
+    run_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'global',
+    summary TEXT NOT NULL,
+    report TEXT NOT NULL,
+    generated_at TEXT NOT NULL
+);
 """
 
 
@@ -89,13 +120,26 @@ class PostgresAccountStore:
 
         self._psycopg: Any = psycopg
         self._dsn = _normalize_dsn(database_url)
+        self._conn_lock = threading.Lock()
+        self._conn: Any = None
         self._ensure_schema()
 
     def _connect(self) -> Any:
-        return self._psycopg.connect(self._dsn, autocommit=True)
+        """Return a reusable autocommit connection, reconnecting automatically if dropped."""
+        with self._conn_lock:
+            if self._conn is not None and not getattr(self._conn, "closed", False):
+                try:
+                    with self._conn.cursor() as cur:
+                        cur.execute("SELECT 1")
+                    return self._conn
+                except Exception:
+                    self._conn = None
+            self._conn = self._psycopg.connect(self._dsn, autocommit=True)
+            return self._conn
 
     def _ensure_schema(self) -> None:
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             cur.execute(_SCHEMA_SQL)
 
     def _row_to_user(self, row: tuple[Any, ...]) -> UserRecord:
@@ -184,7 +228,8 @@ class PostgresAccountStore:
         if len(password) < 6:
             raise ConfigError("Password must be at least 6 characters.")
 
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             cur.execute("SELECT 1 FROM ag_users WHERE email = %s", (clean_email,))
             if cur.fetchone() is not None:
                 raise ConfigError("An account with this email already exists.")
@@ -225,7 +270,8 @@ class PostgresAccountStore:
     def login(self, email: str, password: str) -> dict[str, Any]:
         """Authenticate an existing account and return a new session token."""
         clean_email = email.strip().lower()
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             cur.execute(
                 "SELECT id, email, name, phone, auth_provider, role, password_hash, salt, "
                 "created_at FROM ag_users WHERE email = %s",
@@ -263,7 +309,8 @@ class PostgresAccountStore:
             clean_email.split("@")[0] if clean_email else clean_phone
         )
 
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             row = None
             if clean_email:
                 cur.execute(
@@ -322,7 +369,8 @@ class PostgresAccountStore:
         if not raw_token:
             return None
         tok_hash = _hash_token(raw_token)
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             cur.execute(
                 "SELECT s.expires_at, u.id, u.email, u.name, u.phone, u.auth_provider, "
                 "u.role, u.password_hash, u.salt, u.created_at "
@@ -341,12 +389,14 @@ class PostgresAccountStore:
     def logout(self, raw_token: str) -> bool:
         if not raw_token:
             return False
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             cur.execute("DELETE FROM ag_sessions WHERE token_hash = %s", (_hash_token(raw_token),))
             return bool(cur.rowcount and cur.rowcount > 0)
 
     def list_workspaces(self, user_id: str | None = None) -> list[Workspace]:
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             cur.execute("SELECT id, name, owner_id, member_ids, created_at FROM ag_workspaces")
             all_ws = [self._row_to_workspace(r) for r in cur.fetchall()]
             if user_id is None:
@@ -364,7 +414,8 @@ class PostgresAccountStore:
             member_ids=[owner_id],
             created_at=_now_iso(),
         )
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO ag_workspaces (id, name, owner_id, member_ids, created_at) "
                 "VALUES (%s, %s, %s, %s, %s)",
@@ -389,7 +440,8 @@ class PostgresAccountStore:
     def delete_workspace(self, workspace_id: str, user_id: str | None = None) -> bool:
         if not _SAFE_ID_RE.match(workspace_id):
             raise ConfigError(f"Invalid workspace id '{workspace_id}'")
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             cur.execute("SELECT owner_id FROM ag_workspaces WHERE id = %s", (workspace_id,))
             row = cur.fetchone()
             if row is None:
@@ -402,7 +454,8 @@ class PostgresAccountStore:
     def list_environments(self, workspace_id: str) -> list[ServerEnvironment]:
         if not _SAFE_ID_RE.match(workspace_id):
             raise ConfigError(f"Invalid workspace id '{workspace_id}'")
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             cur.execute(
                 "SELECT id, workspace_id, name, variables, updated_at "
                 "FROM ag_environments WHERE workspace_id = %s",
@@ -429,7 +482,8 @@ class PostgresAccountStore:
             variables=variables,
             updated_at=_now_iso(),
         )
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             cur.execute("SELECT 1 FROM ag_workspaces WHERE id = %s", (workspace_id,))
             if cur.fetchone() is None:
                 raise ConfigError(f"Workspace '{workspace_id}' not found.")
@@ -446,9 +500,117 @@ class PostgresAccountStore:
     def delete_environment(self, workspace_id: str, env_id: str) -> bool:
         if not _SAFE_ID_RE.match(workspace_id) or not _SAFE_ID_RE.match(env_id):
             raise ConfigError("Invalid workspace or environment id.")
-        with self._connect() as conn, conn.cursor() as cur:
+        conn = self._connect()
+        with conn.cursor() as cur:
             cur.execute(
                 "DELETE FROM ag_environments WHERE id = %s AND workspace_id = %s",
                 (env_id, workspace_id),
             )
             return bool(cur.rowcount and cur.rowcount > 0)
+
+    def has_workspace_member(self, workspace_id: str, user_id: str) -> bool:
+        if not _SAFE_ID_RE.match(workspace_id):
+            return False
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute("SELECT member_ids FROM ag_workspaces WHERE id = %s", (workspace_id,))
+            row = cur.fetchone()
+            if row is None:
+                return False
+            members = json.loads(str(row[0]))
+            return user_id in members
+
+    def list_collections(self, workspace_id: str) -> list[dict[str, Any]]:
+        if not _SAFE_ID_RE.match(workspace_id):
+            raise ConfigError(f"Invalid workspace id '{workspace_id}'")
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, workspace_id, name, requests, updated_at "
+                "FROM ag_collections WHERE workspace_id = %s ORDER BY updated_at DESC",
+                (workspace_id,),
+            )
+            return [
+                {
+                    "id": str(r[0]),
+                    "workspace_id": str(r[1]),
+                    "name": str(r[2]),
+                    "requests": json.loads(str(r[3])),
+                    "updated_at": str(r[4]),
+                }
+                for r in cur.fetchall()
+            ]
+
+    def save_collection(self, workspace_id: str, data: dict[str, Any]) -> dict[str, Any]:
+        if not _SAFE_ID_RE.match(workspace_id):
+            raise ConfigError(f"Invalid workspace id '{workspace_id}'")
+        raw_id = str(data.get("id") or "").strip()
+        col_id = raw_id if raw_id and _SAFE_ID_RE.match(raw_id) else f"col-{uuid.uuid4().hex[:8]}"
+        name = str(data.get("name") or "").strip()
+        if not name:
+            raise ConfigError("Collection name is required.")
+        requests = data.get("requests") or []
+        if not isinstance(requests, list):
+            raise ConfigError("'requests' must be a list.")
+        now = _now_iso()
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 FROM ag_workspaces WHERE id = %s", (workspace_id,))
+            if cur.fetchone() is None:
+                raise ConfigError(f"Workspace '{workspace_id}' not found.")
+            cur.execute(
+                "INSERT INTO ag_collections (id, workspace_id, name, requests, updated_at) "
+                "VALUES (%s, %s, %s, %s, %s) "
+                "ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, "
+                "requests = EXCLUDED.requests, updated_at = EXCLUDED.updated_at",
+                (col_id, workspace_id, name, json.dumps(requests), now),
+            )
+        return {
+            "id": col_id,
+            "workspace_id": workspace_id,
+            "name": name,
+            "requests": requests,
+            "updated_at": now,
+        }
+
+    def delete_collection(self, workspace_id: str, col_id: str) -> bool:
+        if not _SAFE_ID_RE.match(workspace_id) or not _SAFE_ID_RE.match(col_id):
+            raise ConfigError("Invalid workspace or collection id.")
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM ag_collections WHERE id = %s AND workspace_id = %s",
+                (col_id, workspace_id),
+            )
+            return bool(cur.rowcount and cur.rowcount > 0)
+
+    def save_run_history(
+        self, summary: dict[str, Any], report_dict: dict[str, Any], workspace_id: str = "global"
+    ) -> None:
+        run_id = str(summary.get("run_id") or uuid.uuid4().hex[:12])
+        generated_at = str(summary.get("generated_at") or _now_iso())
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO ag_run_history (run_id, workspace_id, summary, report, generated_at) "
+                "VALUES (%s, %s, %s, %s, %s) "
+                "ON CONFLICT (run_id) DO UPDATE SET summary = EXCLUDED.summary, "
+                "report = EXCLUDED.report, generated_at = EXCLUDED.generated_at",
+                (run_id, workspace_id, json.dumps(summary), json.dumps(report_dict), generated_at),
+            )
+
+    def list_run_history(self, limit: int = 50) -> list[dict[str, Any]]:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT summary FROM ag_run_history ORDER BY generated_at DESC LIMIT %s",
+                (limit,),
+            )
+            return [json.loads(str(r[0])) for r in cur.fetchall()]
+
+    def load_run_history(self, run_id: str) -> dict[str, Any] | None:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute("SELECT report FROM ag_run_history WHERE run_id = %s", (run_id,))
+            row = cur.fetchone()
+            return json.loads(str(row[0])) if row is not None else None

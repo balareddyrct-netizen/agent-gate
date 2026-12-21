@@ -52,6 +52,7 @@ import { AssertionsView } from "./components/AssertionsView";
 import { BaselineAndYamlView } from "./components/BaselineAndYamlView";
 import { BuildStudioView } from "./components/BuildStudioView";
 import { EnvironmentsModal } from "./components/EnvironmentsModal";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { HelpDrawer } from "./components/HelpDrawer";
 import { HistoryView } from "./components/HistoryView";
 import { ImportModal } from "./components/ImportModal";
@@ -509,793 +510,795 @@ export function App() {
   }
 
   return (
-    <div className="app-shell">
-      <header className="top-bar">
-        <div className="brand">
-          <div className="brand-mark" aria-hidden="true">
-            <Shield size={18} strokeWidth={2.2} />
-          </div>
-          <div>
-            <h1>AgentGate</h1>
-            <div className="brand-meta">
-              {workspace ? `${workspace.project} • v${workspace.version}` : "Monochrome Control Plane"}
+    <ErrorBoundary>
+      <div className="app-shell">
+        <header className="top-bar">
+          <div className="brand">
+            <div className="brand-mark" aria-hidden="true">
+              <Shield size={18} strokeWidth={2.2} />
+            </div>
+            <div>
+              <h1>AgentGate</h1>
+              <div className="brand-meta">
+                {workspace ? `${workspace.project} • v${workspace.version}` : "Monochrome Control Plane"}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="mode-switch" role="group" aria-label="Workspace mode">
-          <button
-            type="button"
-            className="mode-switch-btn"
-            aria-pressed={appMode === "build"}
-            onClick={() => setAppMode("build")}
-          >
-            BUILD
-          </button>
-          <button
-            type="button"
-            className="mode-switch-btn"
-            aria-pressed={appMode === "test"}
-            onClick={() => setAppMode("test")}
-          >
-            TEST
-          </button>
-        </div>
+          <div className="mode-switch" role="group" aria-label="Workspace mode">
+            <button
+              type="button"
+              className="mode-switch-btn"
+              aria-pressed={appMode === "build"}
+              onClick={() => setAppMode("build")}
+            >
+              BUILD
+            </button>
+            <button
+              type="button"
+              className="mode-switch-btn"
+              aria-pressed={appMode === "test"}
+              onClick={() => setAppMode("test")}
+            >
+              TEST
+            </button>
+          </div>
 
-        <div className="top-actions">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json"
-            hidden
-            onChange={handleImportJsonFile}
-          />
-          {currentUser && accountWorkspaces.length > 0 ? (
+          <div className="top-actions">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              hidden
+              onChange={handleImportJsonFile}
+            />
+            {currentUser && accountWorkspaces.length > 0 ? (
+              <select
+                aria-label="Active workspace"
+                className="wb-env-select"
+                value={activeWorkspaceId}
+                onChange={(e) => {
+                  if (e.target.value === "__manage_ws__") {
+                    setAccountOpen(true);
+                    return;
+                  }
+                  setActiveWorkspaceId(e.target.value);
+                  void syncServerWorkspaceEnvs(e.target.value);
+                }}
+              >
+                {accountWorkspaces.map((ws) => (
+                  <option key={ws.id} value={ws.id}>
+                    WS: {ws.name}
+                  </option>
+                ))}
+                <option value="__manage_ws__">+ Manage Workspaces...</option>
+              </select>
+            ) : null}
             <select
-              aria-label="Active workspace"
+              aria-label="Active environment"
               className="wb-env-select"
-              value={activeWorkspaceId}
+              value={activeEnvId}
               onChange={(e) => {
-                if (e.target.value === "__manage_ws__") {
-                  setAccountOpen(true);
+                if (e.target.value === "__manage__") {
+                  setEnvsOpen(true);
                   return;
                 }
-                setActiveWorkspaceId(e.target.value);
-                void syncServerWorkspaceEnvs(e.target.value);
+                setActiveEnvId(e.target.value);
               }}
             >
-              {accountWorkspaces.map((ws) => (
-                <option key={ws.id} value={ws.id}>
-                  WS: {ws.name}
+              <option value="">No Environment</option>
+              {envs.map((env) => (
+                <option key={env.id} value={env.id}>
+                  Env: {env.name}
                 </option>
               ))}
-              <option value="__manage_ws__">+ Manage Workspaces...</option>
+              <option value="__manage__">+ Create / Edit Environment...</option>
             </select>
-          ) : null}
-          <select
-            aria-label="Active environment"
-            className="wb-env-select"
-            value={activeEnvId}
-            onChange={(e) => {
-              if (e.target.value === "__manage__") {
-                setEnvsOpen(true);
-                return;
-              }
-              setActiveEnvId(e.target.value);
-            }}
-          >
-            <option value="">No Environment</option>
-            {envs.map((env) => (
-              <option key={env.id} value={env.id}>
-                Env: {env.name}
-              </option>
-            ))}
-            <option value="__manage__">+ Create / Edit Environment...</option>
-          </select>
-          <button
-            type="button"
-            className="btn btn-rail"
-            onClick={() => setHelpOpen(true)}
-          >
-            <HelpCircle size={14} aria-hidden="true" />
-            <span>Ask AI</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-rail"
-            onClick={() => navigatePage("showcase")}
-          >
-            <span>Showcase</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-rail"
-            onClick={() => (currentUser ? setAccountOpen(true) : navigatePage("login"))}
-          >
-            <User size={14} aria-hidden="true" />
-            <span>{currentUser ? currentUser.name.split(" ")[0] : "Sign In"}</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-rail"
-            onClick={() => setImportOpen(true)}
-          >
-            <Upload size={14} aria-hidden="true" />
-            <span>Import</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-rail"
-            onClick={() => setPolarity((p) => (p === "light" ? "dark" : "light"))}
-          >
-            <Contrast size={14} aria-hidden="true" />
-            <span>{polarity === "light" ? "Obsidian Mode" : "Paper Mode"}</span>
-          </button>
-          <button
-            type="button"
-            className="btn btn-rail-primary"
-            disabled={isRunning || !workspace?.scenarios.length}
-            onClick={() => handleRun()}
-          >
-            <Play size={14} aria-hidden="true" />
-            <span>{isRunning ? "Running Gates..." : "Run All Scenarios"}</span>
-          </button>
-        </div>
-      </header>
-
-      <aside className="sidebar-rail" aria-label="Scenario navigation and runner settings">
-        <section className="rail-control-box" aria-label="Run configuration">
-          <h2 className="rail-section-title" style={{ marginBottom: 0 }}>
-            Execution Controls
-          </h2>
-          <div className="field-group">
-            <label htmlFor="runs-override" className="field-label">
-              Runs Override (optional)
-            </label>
-            <input
-              id="runs-override"
-              className="rail-input"
-              type="number"
-              min={1}
-              max={1000}
-              placeholder="Use scenario default"
-              value={runsOverride}
-              onChange={(e) => setRunsOverride(e.target.value)}
-            />
-          </div>
-          <div className="field-group">
-            <label htmlFor="cache-mode-select" className="field-label">
-              Tool Replay Cache
-            </label>
-            <select
-              id="cache-mode-select"
-              className="rail-select"
-              value={cacheMode}
-              onChange={(e) => setCacheMode(e.target.value as CacheMode)}
+            <button
+              type="button"
+              className="btn btn-rail"
+              onClick={() => setHelpOpen(true)}
             >
-              <option value="auto">auto (replay if cached)</option>
-              <option value="record">record (refresh cache)</option>
-              <option value="replay">replay (strict offline)</option>
-              <option value="off">off (live tools always)</option>
-            </select>
-          </div>
-          {selectedMeta ? (
+              <HelpCircle size={14} aria-hidden="true" />
+              <span>Ask AI</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-rail"
+              onClick={() => navigatePage("showcase")}
+            >
+              <span>Showcase</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-rail"
+              onClick={() => (currentUser ? setAccountOpen(true) : navigatePage("login"))}
+            >
+              <User size={14} aria-hidden="true" />
+              <span>{currentUser ? currentUser.name.split(" ")[0] : "Sign In"}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-rail"
+              onClick={() => setImportOpen(true)}
+            >
+              <Upload size={14} aria-hidden="true" />
+              <span>Import</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-rail"
+              onClick={() => setPolarity((p) => (p === "light" ? "dark" : "light"))}
+            >
+              <Contrast size={14} aria-hidden="true" />
+              <span>{polarity === "light" ? "Obsidian Mode" : "Paper Mode"}</span>
+            </button>
             <button
               type="button"
               className="btn btn-rail-primary"
-              disabled={isRunning}
-              onClick={() => handleRun([selectedMeta.path])}
-              style={{ justifyContent: "center" }}
+              disabled={isRunning || !workspace?.scenarios.length}
+              onClick={() => handleRun()}
             >
               <Play size={14} aria-hidden="true" />
-              <span>Run Selected Scenario</span>
+              <span>{isRunning ? "Running Gates..." : "Run All Scenarios"}</span>
             </button>
-          ) : null}
-        </section>
+          </div>
+        </header>
 
-        <section aria-label="Saved request collections">
-          <h2 className="rail-section-title">
-            Collections ({collections.reduce((sum, c) => sum + c.requests.length, 0)})
-          </h2>
-          {collections.map((col) => (
-            <div key={col.id} className="wb-col-group">
-              <div className="wb-col-title">{col.name}</div>
-              <ul className="scenario-list">
-                {col.requests.map((req) => (
-                  <li key={req.id}>
-                    <button
-                      type="button"
-                      className="scenario-item wb-col-item"
-                      onClick={() => {
-                        setAppMode("test");
-                        setActiveTab("tester");
-                        setIncomingRequest({
-                          nonce: Date.now(),
-                          request: { ...req, savedId: req.id, collectionId: col.id },
-                        });
-                      }}
-                    >
-                      <span className="wb-method-pill wb-method-pill-rail">
-                        {targetBadgeLabel(req.targetType)}
-                      </span>
-                      <span className="wb-col-req-name">{req.name}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+        <aside className="sidebar-rail" aria-label="Scenario navigation and runner settings">
+          <section className="rail-control-box" aria-label="Run configuration">
+            <h2 className="rail-section-title" style={{ marginBottom: 0 }}>
+              Execution Controls
+            </h2>
+            <div className="field-group">
+              <label htmlFor="runs-override" className="field-label">
+                Runs Override (optional)
+              </label>
+              <input
+                id="runs-override"
+                className="rail-input"
+                type="number"
+                min={1}
+                max={1000}
+                placeholder="Use scenario default"
+                value={runsOverride}
+                onChange={(e) => setRunsOverride(e.target.value)}
+              />
             </div>
-          ))}
-        </section>
-
-        <section aria-label="Discovered scenarios">
-          <h2 className="rail-section-title">
-            Scenarios ({filteredScenarios.length})
-          </h2>
-          <search style={{ display: "block", marginBottom: "10px" }}>
-            <input
-              type="search"
-              aria-label="Filter scenarios"
-              className="rail-input"
-              placeholder="Filter scenarios..."
-              value={scenarioFilter}
-              onChange={(e) => setScenarioFilter(e.target.value)}
-            />
-          </search>
-          <ul className="scenario-list">
-            {filteredScenarios.map((item) => {
-              const rep = report?.scenarios.find((s) => s.scenario_name === item.name);
-              const isSelected = item.name === selectedScenarioName;
-              return (
-                <li key={item.path}>
-                  <button
-                    type="button"
-                    className="scenario-item"
-                    aria-current={isSelected ? "true" : undefined}
-                    onClick={() => setSelectedScenarioName(item.name)}
-                  >
-                    <div className="scenario-item-top">
-                      <span className="scenario-item-name">{item.name}</span>
-                      {rep ? (
-                        <span className="mono" style={{ fontSize: "11px", fontWeight: 700 }}>
-                          {rep.passed ? "PASS" : "FAIL"}
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="scenario-item-meta">
-                      <span>{item.runs} runs</span>
-                      <span>{item.assertion_count} rules</span>
-                      {item.injection_count > 0 ? (
-                        <span>{item.injection_count} inj</span>
-                      ) : null}
-                    </div>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      </aside>
-
-      <main className="main-workspace">
-        {authNeeded ? (
-          <section className="panel-card" aria-labelledby="auth-heading">
-            <div className="panel-header">
-              <div>
-                <h2 id="auth-heading">
-                  <Lock size={16} aria-hidden="true" style={{ verticalAlign: "text-bottom" }} />{" "}
-                  Authentication Required
-                </h2>
-                <p className="panel-desc">
-                  This AgentGate deployment requires a bearer token configured via{" "}
-                  <code>AGENTGATE_UI_TOKEN</code>.
-                </p>
-              </div>
+            <div className="field-group">
+              <label htmlFor="cache-mode-select" className="field-label">
+                Tool Replay Cache
+              </label>
+              <select
+                id="cache-mode-select"
+                className="rail-select"
+                value={cacheMode}
+                onChange={(e) => setCacheMode(e.target.value as CacheMode)}
+              >
+                <option value="auto">auto (replay if cached)</option>
+                <option value="record">record (refresh cache)</option>
+                <option value="replay">replay (strict offline)</option>
+                <option value="off">off (live tools always)</option>
+              </select>
             </div>
-            <form onSubmit={handleUnlockSubmit} style={{ display: "grid", gap: "12px", maxWidth: "420px" }}>
-              <div className="field-group">
-                <label htmlFor="auth-token-input" className="field-label" style={{ color: "var(--ink)" }}>
-                  Bearer Token
-                </label>
-                <div style={{ display: "flex", gap: "8px" }}>
-                  <input
-                    id="auth-token-input"
-                    name="token"
-                    type={showAuthToken ? "text" : "password"}
-                    autoComplete="current-password"
-                    required
-                    value={authTokenInput}
-                    onChange={(e) => setAuthTokenInput(e.target.value)}
-                    style={{
-                      flex: 1,
-                      padding: "8px 10px",
-                      borderRadius: "var(--radius-sm)",
-                      border: "1px solid var(--border-strong)",
-                      background: "var(--paper)",
-                      color: "var(--ink)",
-                      fontFamily: "var(--font-mono)",
-                      fontSize: "13px",
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="btn"
-                    aria-pressed={showAuthToken}
-                    aria-label={showAuthToken ? "Hide token" : "Show token"}
-                    onClick={() => setShowAuthToken((prev) => !prev)}
-                  >
-                    {showAuthToken ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
-                  </button>
-                </div>
-              </div>
-              <div>
-                <button type="submit" className="btn btn-primary">
-                  Unlock Console
-                </button>
-              </div>
-            </form>
-          </section>
-        ) : null}
-
-        {errorMsg ? (
-          <div className="error-banner" role="alert">
-            <span>
-              <strong>Error:</strong> {errorMsg}
-            </span>
-            <button
-              type="button"
-              className="btn"
-              aria-label="Dismiss error"
-              onClick={() => setErrorMsg("")}
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          </div>
-        ) : null}
-
-        {statusNote ? (
-          <div
-            className="mono"
-            role="status"
-            style={{
-              fontSize: "12px",
-              padding: "8px 12px",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius-sm)",
-              background: "var(--paper-subtle)",
-            }}
-          >
-            {statusNote}
-          </div>
-        ) : null}
-
-        {appMode === "build" ? (
-          <BuildStudioView
-            tools={workspace?.studio_tools ?? []}
-            agents={studioAgents}
-            workflows={studioWorkflows}
-            onSaveAgent={handleSaveStudioAgent}
-            onDeleteAgent={handleDeleteStudioAgent}
-            onSaveWorkflow={handleSaveStudioWorkflow}
-            onDeleteWorkflow={handleDeleteStudioWorkflow}
-            onSendToTest={handleSendToTest}
-          />
-        ) : (
-        <>
-        <section className="kpi-grid" aria-label="Gate summary metrics">
-          <div className="kpi-card">
-            <span className="kpi-label">Gate Status</span>
-            <div style={{ paddingBlock: "4px" }}>
-              {report ? (
-                <StatusBadge
-                  variant={report.passed ? "pass" : "fail"}
-                  label={report.passed ? "GATE PASSED" : "GATE FAILED"}
-                />
-              ) : (
-                <span className="kpi-value">&mdash;</span>
-              )}
-            </div>
-            <span className="kpi-sub">
-              {report
-                ? `${report.passed_scenarios}/${report.total_scenarios} scenarios passed`
-                : "Ready to execute"}
-            </span>
-          </div>
-
-          <div className="kpi-card">
-            <span className="kpi-label">Total Executions</span>
-            <span className="kpi-value">{report ? report.total_runs : 0}</span>
-            <span className="kpi-sub">
-              {overallPassRate !== null ? `${overallPassRate}% overall pass rate` : "No runs yet"}
-            </span>
-          </div>
-
-          <div className="kpi-card">
-            <span className="kpi-label">Total Cost (USD)</span>
-            <span className="kpi-value">
-              {report ? `$${report.total_cost_usd.toFixed(5)}` : "$0.00000"}
-            </span>
-            <span className="kpi-sub">
-              {activeScenarioReport
-                ? `Active mean: $${activeScenarioReport.mean_cost_usd.toFixed(5)}`
-                : "Model pricing table"}
-            </span>
-          </div>
-
-          <div className="kpi-card">
-            <span className="kpi-label">p95 Latency</span>
-            <span className="kpi-value">
-              {activeScenarioReport ? `${activeScenarioReport.p95_latency_ms.toFixed(1)}ms` : "—"}
-            </span>
-            <span className="kpi-sub">
-              {activeScenarioReport
-                ? `p50: ${activeScenarioReport.p50_latency_ms.toFixed(1)}ms`
-                : "Select a scenario"}
-            </span>
-          </div>
-        </section>
-
-        <div className="tabs-header">
-          <div
-            className="tablist"
-            role="tablist"
-            aria-label="AgentGate inspection views"
-            onKeyDown={(e) => {
-              const order: TabId[] = [
-                "tester",
-                "assertions",
-                "trace",
-                "security",
-                "baseline",
-                "history",
-              ];
-              const idx = order.indexOf(activeTab);
-              let nextIdx = -1;
-              if (e.key === "ArrowRight") nextIdx = (idx + 1) % order.length;
-              else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + order.length) % order.length;
-              else if (e.key === "Home") nextIdx = 0;
-              else if (e.key === "End") nextIdx = order.length - 1;
-              if (nextIdx >= 0) {
-                e.preventDefault();
-                setActiveTab(order[nextIdx]);
-                const btns = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
-                btns[nextIdx]?.focus();
-              }
-            }}
-          >
-            <button
-              type="button"
-              role="tab"
-              className="tab-btn"
-              tabIndex={activeTab === "tester" ? 0 : -1}
-              aria-selected={activeTab === "tester"}
-              onClick={() => setActiveTab("tester")}
-            >
-              <Send size={14} aria-hidden="true" />
-              <span>Test Agent</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="tab-btn"
-              tabIndex={activeTab === "assertions" ? 0 : -1}
-              aria-selected={activeTab === "assertions"}
-              onClick={() => setActiveTab("assertions")}
-            >
-              <SlidersHorizontal size={14} aria-hidden="true" />
-              <span>Assertions & Evidence</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="tab-btn"
-              tabIndex={activeTab === "trace" ? 0 : -1}
-              aria-selected={activeTab === "trace"}
-              onClick={() => setActiveTab("trace")}
-            >
-              <Activity size={14} aria-hidden="true" />
-              <span>Trace & OTel Spans</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="tab-btn"
-              tabIndex={activeTab === "security" ? 0 : -1}
-              aria-selected={activeTab === "security"}
-              onClick={() => setActiveTab("security")}
-            >
-              <Shield size={14} aria-hidden="true" />
-              <span>Injection Pack ({workspace?.injection_pack.length ?? 0})</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="tab-btn"
-              tabIndex={activeTab === "plugins" ? 0 : -1}
-              aria-selected={activeTab === "plugins"}
-              onClick={() => setActiveTab("plugins")}
-            >
-              <Puzzle size={14} aria-hidden="true" />
-              <span>Plugins ({workspace?.plugins?.length ?? 0})</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="tab-btn"
-              tabIndex={activeTab === "baseline" ? 0 : -1}
-              aria-selected={activeTab === "baseline"}
-              onClick={() => setActiveTab("baseline")}
-            >
-              <FileJson size={14} aria-hidden="true" />
-              <span>Baseline & YAML</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className="tab-btn"
-              tabIndex={activeTab === "history" ? 0 : -1}
-              aria-selected={activeTab === "history"}
-              onClick={() => setActiveTab("history")}
-            >
-              <History size={14} aria-hidden="true" />
-              <span>Run History ({historyEntries.length})</span>
-            </button>
-          </div>
-        </div>
-
-        <section className="panel-card" role="tabpanel" aria-label={activeTab}>
-          {activeScenarioReport ? (
-            <div className="panel-header">
-              <div>
-                <h2>{activeScenarioReport.scenario_name}</h2>
-                <p className="panel-desc">{activeScenarioReport.description}</p>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                <span className="mono" style={{ fontSize: "12px" }}>
-                  {activeScenarioReport.passed_runs}/{activeScenarioReport.total_runs} runs passed
-                </span>
-                <StatusBadge variant={activeScenarioReport.passed ? "pass" : "fail"} />
-              </div>
-            </div>
-          ) : selectedMeta ? (
-            <div className="panel-header">
-              <div>
-                <h2>{selectedMeta.name}</h2>
-                <p className="panel-desc">
-                  {selectedMeta.description || selectedMeta.entrypoint}
-                </p>
-              </div>
+            {selectedMeta ? (
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn btn-rail-primary"
                 disabled={isRunning}
                 onClick={() => handleRun([selectedMeta.path])}
+                style={{ justifyContent: "center" }}
               >
-                <Terminal size={14} aria-hidden="true" />
-                <span>Run {selectedMeta.name}</span>
+                <Play size={14} aria-hidden="true" />
+                <span>Run Selected Scenario</span>
+              </button>
+            ) : null}
+          </section>
+
+          <section aria-label="Saved request collections">
+            <h2 className="rail-section-title">
+              Collections ({collections.reduce((sum, c) => sum + c.requests.length, 0)})
+            </h2>
+            {collections.map((col) => (
+              <div key={col.id} className="wb-col-group">
+                <div className="wb-col-title">{col.name}</div>
+                <ul className="scenario-list">
+                  {col.requests.map((req) => (
+                    <li key={req.id}>
+                      <button
+                        type="button"
+                        className="scenario-item wb-col-item"
+                        onClick={() => {
+                          setAppMode("test");
+                          setActiveTab("tester");
+                          setIncomingRequest({
+                            nonce: Date.now(),
+                            request: { ...req, savedId: req.id, collectionId: col.id },
+                          });
+                        }}
+                      >
+                        <span className="wb-method-pill wb-method-pill-rail">
+                          {targetBadgeLabel(req.targetType)}
+                        </span>
+                        <span className="wb-col-req-name">{req.name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </section>
+
+          <section aria-label="Discovered scenarios">
+            <h2 className="rail-section-title">
+              Scenarios ({filteredScenarios.length})
+            </h2>
+            <div role="search" style={{ display: "block", marginBottom: "10px" }}>
+              <input
+                type="search"
+                aria-label="Filter scenarios"
+                className="rail-input"
+                placeholder="Filter scenarios..."
+                value={scenarioFilter}
+                onChange={(e) => setScenarioFilter(e.target.value)}
+              />
+            </div>
+            <ul className="scenario-list">
+              {filteredScenarios.map((item) => {
+                const rep = report?.scenarios.find((s) => s.scenario_name === item.name);
+                const isSelected = item.name === selectedScenarioName;
+                return (
+                  <li key={item.path}>
+                    <button
+                      type="button"
+                      className="scenario-item"
+                      aria-current={isSelected ? "true" : undefined}
+                      onClick={() => setSelectedScenarioName(item.name)}
+                    >
+                      <div className="scenario-item-top">
+                        <span className="scenario-item-name">{item.name}</span>
+                        {rep ? (
+                          <span className="mono" style={{ fontSize: "11px", fontWeight: 700 }}>
+                            {rep.passed ? "PASS" : "FAIL"}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="scenario-item-meta">
+                        <span>{item.runs} runs</span>
+                        <span>{item.assertion_count} rules</span>
+                        {item.injection_count > 0 ? (
+                          <span>{item.injection_count} inj</span>
+                        ) : null}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </aside>
+
+        <main className="main-workspace">
+          {authNeeded ? (
+            <section className="panel-card" aria-labelledby="auth-heading">
+              <div className="panel-header">
+                <div>
+                  <h2 id="auth-heading">
+                    <Lock size={16} aria-hidden="true" style={{ verticalAlign: "text-bottom" }} />{" "}
+                    Authentication Required
+                  </h2>
+                  <p className="panel-desc">
+                    This AgentGate deployment requires a bearer token configured via{" "}
+                    <code>AGENTGATE_UI_TOKEN</code>.
+                  </p>
+                </div>
+              </div>
+              <form onSubmit={handleUnlockSubmit} style={{ display: "grid", gap: "12px", maxWidth: "420px" }}>
+                <div className="field-group">
+                  <label htmlFor="auth-token-input" className="field-label" style={{ color: "var(--ink)" }}>
+                    Bearer Token
+                  </label>
+                  <div style={{ display: "flex", gap: "8px" }}>
+                    <input
+                      id="auth-token-input"
+                      name="token"
+                      type={showAuthToken ? "text" : "password"}
+                      autoComplete="current-password"
+                      required
+                      value={authTokenInput}
+                      onChange={(e) => setAuthTokenInput(e.target.value)}
+                      style={{
+                        flex: 1,
+                        padding: "8px 10px",
+                        borderRadius: "var(--radius-sm)",
+                        border: "1px solid var(--border-strong)",
+                        background: "var(--paper)",
+                        color: "var(--ink)",
+                        fontFamily: "var(--font-mono)",
+                        fontSize: "13px",
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn"
+                      aria-pressed={showAuthToken}
+                      aria-label={showAuthToken ? "Hide token" : "Show token"}
+                      onClick={() => setShowAuthToken((prev) => !prev)}
+                    >
+                      {showAuthToken ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <button type="submit" className="btn btn-primary">
+                    Unlock Console
+                  </button>
+                </div>
+              </form>
+            </section>
+          ) : null}
+
+          {errorMsg ? (
+            <div className="error-banner" role="alert">
+              <span>
+                <strong>Error:</strong> {errorMsg}
+              </span>
+              <button
+                type="button"
+                className="btn"
+                aria-label="Dismiss error"
+                onClick={() => setErrorMsg("")}
+              >
+                <X size={14} aria-hidden="true" />
               </button>
             </div>
           ) : null}
 
-          {activeTab === "tester" ? (
-            <TestAgentView
-              isRunning={isRunning}
-              lastResult={report}
-              studioAgents={studioAgents}
-              studioWorkflows={studioWorkflows}
-              preselectedTarget={preselectedTarget}
-              incomingRequest={incomingRequest}
-              activeEnv={envs.find((e) => e.id === activeEnvId) ?? null}
-              onRunTest={handleAdhocTest}
-              onSaveRequest={(saved: SavedRequest) => {
-                setCollections((prev) => {
-                  const next = prev.map((col, idx) => {
-                    if (idx !== 0) return col;
-                    const exists = col.requests.some((r) => r.id === saved.id);
-                    return {
-                      ...col,
-                      requests: exists
-                        ? col.requests.map((r) => (r.id === saved.id ? saved : r))
-                        : [...col.requests, saved],
-                    };
-                  });
-                  persistCollections(next);
-                  return next;
-                });
-                setStatusNote(`Saved "${saved.name}" to collection.`);
+          {statusNote ? (
+            <div
+              className="mono"
+              role="status"
+              style={{
+                fontSize: "12px",
+                padding: "8px 12px",
+                border: "1px solid var(--border)",
+                borderRadius: "var(--radius-sm)",
+                background: "var(--paper-subtle)",
               }}
-              onOpenImport={() => setImportOpen(true)}
-              onOpenTraceTab={() => setActiveTab("trace")}
-            />
+            >
+              {statusNote}
+            </div>
           ) : null}
 
-          {activeTab === "assertions" ? (
-            activeScenarioReport ? (
-              <AssertionsView scenario={activeScenarioReport} />
-            ) : (
-              <div className="empty-state">
-                <strong>No scenario execution yet</strong>
-                <span className="panel-desc">
-                  Click Run All Scenarios or Run Selected Scenario to evaluate assertions and inspect
-                  step-level evidence.
-                </span>
+          {appMode === "build" ? (
+            <BuildStudioView
+              tools={workspace?.studio_tools ?? []}
+              agents={studioAgents}
+              workflows={studioWorkflows}
+              onSaveAgent={handleSaveStudioAgent}
+              onDeleteAgent={handleDeleteStudioAgent}
+              onSaveWorkflow={handleSaveStudioWorkflow}
+              onDeleteWorkflow={handleDeleteStudioWorkflow}
+              onSendToTest={handleSendToTest}
+            />
+          ) : (
+            <>
+              <section className="kpi-grid" aria-label="Gate summary metrics">
+                <div className="kpi-card">
+                  <span className="kpi-label">Gate Status</span>
+                  <div style={{ paddingBlock: "4px" }}>
+                    {report ? (
+                      <StatusBadge
+                        variant={report.passed ? "pass" : "fail"}
+                        label={report.passed ? "GATE PASSED" : "GATE FAILED"}
+                      />
+                    ) : (
+                      <span className="kpi-value">&mdash;</span>
+                    )}
+                  </div>
+                  <span className="kpi-sub">
+                    {report
+                      ? `${report.passed_scenarios}/${report.total_scenarios} scenarios passed`
+                      : "Ready to execute"}
+                  </span>
+                </div>
+
+                <div className="kpi-card">
+                  <span className="kpi-label">Total Executions</span>
+                  <span className="kpi-value">{report ? report.total_runs : 0}</span>
+                  <span className="kpi-sub">
+                    {overallPassRate !== null ? `${overallPassRate}% overall pass rate` : "No runs yet"}
+                  </span>
+                </div>
+
+                <div className="kpi-card">
+                  <span className="kpi-label">Total Cost (USD)</span>
+                  <span className="kpi-value">
+                    {report ? `$${report.total_cost_usd.toFixed(5)}` : "$0.00000"}
+                  </span>
+                  <span className="kpi-sub">
+                    {activeScenarioReport
+                      ? `Active mean: $${activeScenarioReport.mean_cost_usd.toFixed(5)}`
+                      : "Model pricing table"}
+                  </span>
+                </div>
+
+                <div className="kpi-card">
+                  <span className="kpi-label">p95 Latency</span>
+                  <span className="kpi-value">
+                    {activeScenarioReport ? `${activeScenarioReport.p95_latency_ms.toFixed(1)}ms` : "—"}
+                  </span>
+                  <span className="kpi-sub">
+                    {activeScenarioReport
+                      ? `p50: ${activeScenarioReport.p50_latency_ms.toFixed(1)}ms`
+                      : "Select a scenario"}
+                  </span>
+                </div>
+              </section>
+
+              <div className="tabs-header">
+                <div
+                  className="tablist"
+                  role="tablist"
+                  aria-label="AgentGate inspection views"
+                  onKeyDown={(e) => {
+                    const order: TabId[] = [
+                      "tester",
+                      "assertions",
+                      "trace",
+                      "security",
+                      "baseline",
+                      "history",
+                    ];
+                    const idx = order.indexOf(activeTab);
+                    let nextIdx = -1;
+                    if (e.key === "ArrowRight") nextIdx = (idx + 1) % order.length;
+                    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + order.length) % order.length;
+                    else if (e.key === "Home") nextIdx = 0;
+                    else if (e.key === "End") nextIdx = order.length - 1;
+                    if (nextIdx >= 0) {
+                      e.preventDefault();
+                      setActiveTab(order[nextIdx]);
+                      const btns = e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                      btns[nextIdx]?.focus();
+                    }
+                  }}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    className="tab-btn"
+                    tabIndex={activeTab === "tester" ? 0 : -1}
+                    aria-selected={activeTab === "tester"}
+                    onClick={() => setActiveTab("tester")}
+                  >
+                    <Send size={14} aria-hidden="true" />
+                    <span>Test Agent</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    className="tab-btn"
+                    tabIndex={activeTab === "assertions" ? 0 : -1}
+                    aria-selected={activeTab === "assertions"}
+                    onClick={() => setActiveTab("assertions")}
+                  >
+                    <SlidersHorizontal size={14} aria-hidden="true" />
+                    <span>Assertions & Evidence</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    className="tab-btn"
+                    tabIndex={activeTab === "trace" ? 0 : -1}
+                    aria-selected={activeTab === "trace"}
+                    onClick={() => setActiveTab("trace")}
+                  >
+                    <Activity size={14} aria-hidden="true" />
+                    <span>Trace & OTel Spans</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    className="tab-btn"
+                    tabIndex={activeTab === "security" ? 0 : -1}
+                    aria-selected={activeTab === "security"}
+                    onClick={() => setActiveTab("security")}
+                  >
+                    <Shield size={14} aria-hidden="true" />
+                    <span>Injection Pack ({workspace?.injection_pack.length ?? 0})</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    className="tab-btn"
+                    tabIndex={activeTab === "plugins" ? 0 : -1}
+                    aria-selected={activeTab === "plugins"}
+                    onClick={() => setActiveTab("plugins")}
+                  >
+                    <Puzzle size={14} aria-hidden="true" />
+                    <span>Plugins ({workspace?.plugins?.length ?? 0})</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    className="tab-btn"
+                    tabIndex={activeTab === "baseline" ? 0 : -1}
+                    aria-selected={activeTab === "baseline"}
+                    onClick={() => setActiveTab("baseline")}
+                  >
+                    <FileJson size={14} aria-hidden="true" />
+                    <span>Baseline & YAML</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    className="tab-btn"
+                    tabIndex={activeTab === "history" ? 0 : -1}
+                    aria-selected={activeTab === "history"}
+                    onClick={() => setActiveTab("history")}
+                  >
+                    <History size={14} aria-hidden="true" />
+                    <span>Run History ({historyEntries.length})</span>
+                  </button>
+                </div>
               </div>
-            )
-          ) : null}
 
-          {activeTab === "trace" ? (
-            activeScenarioReport ? (
-              <TraceWaterfallView scenario={activeScenarioReport} />
-            ) : (
-              <div className="empty-state">
-                <strong>No traces captured yet</strong>
-                <span className="panel-desc">
-                  Execute a scenario to inspect LLM calls, tool calls, replay hits, and OTel GenAI
-                  spans.
-                </span>
-              </div>
-            )
-          ) : null}
+              <section className="panel-card" role="tabpanel" aria-label={activeTab}>
+                {activeScenarioReport ? (
+                  <div className="panel-header">
+                    <div>
+                      <h2>{activeScenarioReport.scenario_name}</h2>
+                      <p className="panel-desc">{activeScenarioReport.description}</p>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                      <span className="mono" style={{ fontSize: "12px" }}>
+                        {activeScenarioReport.passed_runs}/{activeScenarioReport.total_runs} runs passed
+                      </span>
+                      <StatusBadge variant={activeScenarioReport.passed ? "pass" : "fail"} />
+                    </div>
+                  </div>
+                ) : selectedMeta ? (
+                  <div className="panel-header">
+                    <div>
+                      <h2>{selectedMeta.name}</h2>
+                      <p className="panel-desc">
+                        {selectedMeta.description || selectedMeta.entrypoint}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={isRunning}
+                      onClick={() => handleRun([selectedMeta.path])}
+                    >
+                      <Terminal size={14} aria-hidden="true" />
+                      <span>Run {selectedMeta.name}</span>
+                    </button>
+                  </div>
+                ) : null}
 
-          {activeTab === "security" ? (
-            <SecurityPackView
-              pack={workspace?.injection_pack ?? []}
-              scenario={activeScenarioReport}
-            />
-          ) : null}
+                {activeTab === "tester" ? (
+                  <TestAgentView
+                    isRunning={isRunning}
+                    lastResult={report}
+                    studioAgents={studioAgents}
+                    studioWorkflows={studioWorkflows}
+                    preselectedTarget={preselectedTarget}
+                    incomingRequest={incomingRequest}
+                    activeEnv={envs.find((e) => e.id === activeEnvId) ?? null}
+                    onRunTest={handleAdhocTest}
+                    onSaveRequest={(saved: SavedRequest) => {
+                      setCollections((prev) => {
+                        const next = prev.map((col, idx) => {
+                          if (idx !== 0) return col;
+                          const exists = col.requests.some((r) => r.id === saved.id);
+                          return {
+                            ...col,
+                            requests: exists
+                              ? col.requests.map((r) => (r.id === saved.id ? saved : r))
+                              : [...col.requests, saved],
+                          };
+                        });
+                        persistCollections(next);
+                        return next;
+                      });
+                      setStatusNote(`Saved "${saved.name}" to collection.`);
+                    }}
+                    onOpenImport={() => setImportOpen(true)}
+                    onOpenTraceTab={() => setActiveTab("trace")}
+                  />
+                ) : null}
 
-          {activeTab === "plugins" ? (
-            <PluginsView plugins={workspace?.plugins ?? []} />
-          ) : null}
+                {activeTab === "assertions" ? (
+                  activeScenarioReport ? (
+                    <AssertionsView scenario={activeScenarioReport} />
+                  ) : (
+                    <div className="empty-state">
+                      <strong>No scenario execution yet</strong>
+                      <span className="panel-desc">
+                        Click Run All Scenarios or Run Selected Scenario to evaluate assertions and inspect
+                        step-level evidence.
+                      </span>
+                    </div>
+                  )
+                ) : null}
 
-          {activeTab === "baseline" ? (
-            <BaselineAndYamlView
-              report={report}
-              selectedMeta={selectedMeta}
-              onInspectYaml={handleInspectYaml}
-              onSaveBaseline={handleSaveBaseline}
-              onExportHtml={handleExportHtml}
-              savingBaseline={savingBaseline}
-            />
-          ) : null}
+                {activeTab === "trace" ? (
+                  activeScenarioReport ? (
+                    <TraceWaterfallView scenario={activeScenarioReport} />
+                  ) : (
+                    <div className="empty-state">
+                      <strong>No traces captured yet</strong>
+                      <span className="panel-desc">
+                        Execute a scenario to inspect LLM calls, tool calls, replay hits, and OTel GenAI
+                        spans.
+                      </span>
+                    </div>
+                  )
+                ) : null}
 
-          {activeTab === "history" ? (
-            <HistoryView
-              entries={historyEntries}
-              loadingRunId={loadingRunId}
-              onLoadRun={handleLoadHistoryRun}
-            />
-          ) : null}
-        </section>
-        </>
-        )}
-      </main>
+                {activeTab === "security" ? (
+                  <SecurityPackView
+                    pack={workspace?.injection_pack ?? []}
+                    scenario={activeScenarioReport}
+                  />
+                ) : null}
 
-      <dialog
-        ref={yamlDialogRef}
-        className="mono-dialog"
-        closedby="any"
-        onClick={(e) => {
-          if (e.target === yamlDialogRef.current) yamlDialogRef.current?.close();
-        }}
-      >
-        <div className="dialog-head">
-          <h2>{yamlDialogTitle}</h2>
-          <form method="dialog">
-            <button type="submit" className="btn" aria-label="Close YAML dialog">
-              <X size={14} aria-hidden="true" />
-              <span>Close</span>
-            </button>
-          </form>
-        </div>
-        <div className="dialog-body">
-          <pre className="code-block" role="region" tabIndex={0} aria-label="Scenario YAML source">
-            <code>{yamlDialogBody}</code>
-          </pre>
-        </div>
-      </dialog>
-      <ImportModal
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        onImportRequest={(partial: Partial<RequestTabState>, label: string) => {
-          setAppMode("test");
-          setActiveTab("tester");
-          setIncomingRequest({ nonce: Date.now(), request: partial });
-          setStatusNote(`Imported ${label} into a new workbench tab.`);
-        }}
-        onTriggerJsonFile={() => fileInputRef.current?.click()}
-      />
+                {activeTab === "plugins" ? (
+                  <PluginsView plugins={workspace?.plugins ?? []} />
+                ) : null}
 
-      <EnvironmentsModal
-        open={envsOpen}
-        envs={envs}
-        activeEnvId={activeEnvId}
-        onClose={() => setEnvsOpen(false)}
-        onSaveEnvs={(nextEnvs, nextActiveId) => {
-          const prevIds = new Set(envs.map((e) => e.id));
-          const nextIds = new Set(nextEnvs.map((e) => e.id));
-          setEnvs(nextEnvs);
-          setActiveEnvId(nextActiveId);
-          persistEnvs(nextEnvs);
-          if (currentUser && activeWorkspaceId) {
-            for (const env of nextEnvs) {
-              void saveWorkspaceEnv(activeWorkspaceId, {
-                id: env.id,
-                name: env.name,
-                variables: env.variables,
-              });
-            }
-            for (const oldId of prevIds) {
-              if (!nextIds.has(oldId)) {
-                void deleteWorkspaceEnv(activeWorkspaceId, oldId);
+                {activeTab === "baseline" ? (
+                  <BaselineAndYamlView
+                    report={report}
+                    selectedMeta={selectedMeta}
+                    onInspectYaml={handleInspectYaml}
+                    onSaveBaseline={handleSaveBaseline}
+                    onExportHtml={handleExportHtml}
+                    savingBaseline={savingBaseline}
+                  />
+                ) : null}
+
+                {activeTab === "history" ? (
+                  <HistoryView
+                    entries={historyEntries}
+                    loadingRunId={loadingRunId}
+                    onLoadRun={handleLoadHistoryRun}
+                  />
+                ) : null}
+              </section>
+            </>
+          )}
+        </main>
+
+        <dialog
+          ref={yamlDialogRef}
+          className="mono-dialog"
+          closedby="any"
+          onClick={(e) => {
+            if (e.target === yamlDialogRef.current) yamlDialogRef.current?.close();
+          }}
+        >
+          <div className="dialog-head">
+            <h2>{yamlDialogTitle}</h2>
+            <form method="dialog">
+              <button type="submit" className="btn" aria-label="Close YAML dialog">
+                <X size={14} aria-hidden="true" />
+                <span>Close</span>
+              </button>
+            </form>
+          </div>
+          <div className="dialog-body">
+            <pre className="code-block" role="region" tabIndex={0} aria-label="Scenario YAML source">
+              <code>{yamlDialogBody}</code>
+            </pre>
+          </div>
+        </dialog>
+        <ImportModal
+          open={importOpen}
+          onClose={() => setImportOpen(false)}
+          onImportRequest={(partial: Partial<RequestTabState>, label: string) => {
+            setAppMode("test");
+            setActiveTab("tester");
+            setIncomingRequest({ nonce: Date.now(), request: partial });
+            setStatusNote(`Imported ${label} into a new workbench tab.`);
+          }}
+          onTriggerJsonFile={() => fileInputRef.current?.click()}
+        />
+
+        <EnvironmentsModal
+          open={envsOpen}
+          envs={envs}
+          activeEnvId={activeEnvId}
+          onClose={() => setEnvsOpen(false)}
+          onSaveEnvs={(nextEnvs, nextActiveId) => {
+            const prevIds = new Set(envs.map((e) => e.id));
+            const nextIds = new Set(nextEnvs.map((e) => e.id));
+            setEnvs(nextEnvs);
+            setActiveEnvId(nextActiveId);
+            persistEnvs(nextEnvs);
+            if (currentUser && activeWorkspaceId) {
+              for (const env of nextEnvs) {
+                void saveWorkspaceEnv(activeWorkspaceId, {
+                  id: env.id,
+                  name: env.name,
+                  variables: env.variables,
+                });
+              }
+              for (const oldId of prevIds) {
+                if (!nextIds.has(oldId)) {
+                  void deleteWorkspaceEnv(activeWorkspaceId, oldId);
+                }
               }
             }
-          }
-        }}
-      />
+          }}
+        />
 
-      <AccountModal
-        open={accountOpen}
-        user={currentUser}
-        workspaces={accountWorkspaces}
-        activeWorkspaceId={activeWorkspaceId}
-        onClose={() => setAccountOpen(false)}
-        onLogin={async (email, password) => {
-          const session = await loginAccount(email, password);
-          setStoredAuthToken(session.token);
-          setCurrentUser(session.user);
-          setAccountWorkspaces(session.workspaces);
-          const firstWsId = session.workspaces[0]?.id ?? "";
-          setActiveWorkspaceId(firstWsId);
-          if (firstWsId) await syncServerWorkspaceEnvs(firstWsId);
-          setAuthNeeded(false);
-          setStatusNote(`Signed in as ${session.user.name}.`);
-          void loadWorkspaceSnapshot();
-        }}
-        onRegister={async (email, name, password) => {
-          const session = await registerAccount(email, name, password);
-          setStoredAuthToken(session.token);
-          setCurrentUser(session.user);
-          setAccountWorkspaces(session.workspaces);
-          const firstWsId = session.workspaces[0]?.id ?? "";
-          setActiveWorkspaceId(firstWsId);
-          if (firstWsId) await syncServerWorkspaceEnvs(firstWsId);
-          setAuthNeeded(false);
-          setStatusNote(`Account created for ${session.user.name}.`);
-          void loadWorkspaceSnapshot();
-        }}
-        onLogout={async () => {
-          await logoutAccount();
-          setCurrentUser(null);
-          setAccountWorkspaces([]);
-          setActiveWorkspaceId("");
-          setStatusNote("Signed out.");
-        }}
-        onSelectWorkspace={(wsId) => {
-          setActiveWorkspaceId(wsId);
-          void syncServerWorkspaceEnvs(wsId);
-        }}
-        onCreateWorkspace={async (name) => {
-          const ws = await createWorkspace(name);
-          setAccountWorkspaces((prev) => [...prev, ws]);
-          setActiveWorkspaceId(ws.id);
-          await syncServerWorkspaceEnvs(ws.id);
-          setStatusNote(`Created workspace "${ws.name}".`);
-        }}
-        onDeleteWorkspace={async (wsId) => {
-          await deleteWorkspace(wsId);
-          setAccountWorkspaces((prev) => {
-            const next = prev.filter((w) => w.id !== wsId);
-            if (activeWorkspaceId === wsId) {
-              const fallback = next[0]?.id ?? "";
-              setActiveWorkspaceId(fallback);
-              if (fallback) void syncServerWorkspaceEnvs(fallback);
-            }
-            return next;
-          });
-        }}
-      />
-      <HelpDrawer open={helpOpen} onClose={() => setHelpOpen(false)} />
-    </div>
+        <AccountModal
+          open={accountOpen}
+          user={currentUser}
+          workspaces={accountWorkspaces}
+          activeWorkspaceId={activeWorkspaceId}
+          onClose={() => setAccountOpen(false)}
+          onLogin={async (email, password) => {
+            const session = await loginAccount(email, password);
+            setStoredAuthToken(session.token);
+            setCurrentUser(session.user);
+            setAccountWorkspaces(session.workspaces);
+            const firstWsId = session.workspaces[0]?.id ?? "";
+            setActiveWorkspaceId(firstWsId);
+            if (firstWsId) await syncServerWorkspaceEnvs(firstWsId);
+            setAuthNeeded(false);
+            setStatusNote(`Signed in as ${session.user.name}.`);
+            void loadWorkspaceSnapshot();
+          }}
+          onRegister={async (email, name, password) => {
+            const session = await registerAccount(email, name, password);
+            setStoredAuthToken(session.token);
+            setCurrentUser(session.user);
+            setAccountWorkspaces(session.workspaces);
+            const firstWsId = session.workspaces[0]?.id ?? "";
+            setActiveWorkspaceId(firstWsId);
+            if (firstWsId) await syncServerWorkspaceEnvs(firstWsId);
+            setAuthNeeded(false);
+            setStatusNote(`Account created for ${session.user.name}.`);
+            void loadWorkspaceSnapshot();
+          }}
+          onLogout={async () => {
+            await logoutAccount();
+            setCurrentUser(null);
+            setAccountWorkspaces([]);
+            setActiveWorkspaceId("");
+            setStatusNote("Signed out.");
+          }}
+          onSelectWorkspace={(wsId) => {
+            setActiveWorkspaceId(wsId);
+            void syncServerWorkspaceEnvs(wsId);
+          }}
+          onCreateWorkspace={async (name) => {
+            const ws = await createWorkspace(name);
+            setAccountWorkspaces((prev) => [...prev, ws]);
+            setActiveWorkspaceId(ws.id);
+            await syncServerWorkspaceEnvs(ws.id);
+            setStatusNote(`Created workspace "${ws.name}".`);
+          }}
+          onDeleteWorkspace={async (wsId) => {
+            await deleteWorkspace(wsId);
+            setAccountWorkspaces((prev) => {
+              const next = prev.filter((w) => w.id !== wsId);
+              if (activeWorkspaceId === wsId) {
+                const fallback = next[0]?.id ?? "";
+                setActiveWorkspaceId(fallback);
+                if (fallback) void syncServerWorkspaceEnvs(fallback);
+              }
+              return next;
+            });
+          }}
+        />
+        <HelpDrawer open={helpOpen} onClose={() => setHelpOpen(false)} />
+      </div>
+    </ErrorBoundary>
   );
 }
 

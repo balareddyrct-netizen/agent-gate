@@ -24,6 +24,11 @@ _OTP_MAX_ATTEMPTS = 5
 _OAUTH_STATE_TTL_SECONDS = 600.0  # 10 minutes
 
 
+def is_production_env() -> bool:
+    """Return True when AGENTGATE_ENV indicates a production deployment."""
+    return os.environ.get("AGENTGATE_ENV", "").strip().lower() in ("production", "prod")
+
+
 class RateLimitExceededError(Exception):
     """Raised when a client exceeds a sliding-window rate limit."""
 
@@ -142,14 +147,18 @@ class OtpManager:
 
         code = f"{secrets.randbelow(1_000_000):06d}"
         salt = secrets.token_hex(12)
+        now = time.time()
         challenge = _OtpChallenge(
             channel=norm_channel,
             target=norm_target,
             code_hash=_hash_code(code, salt),
             salt=salt,
-            expires_at=time.time() + _OTP_TTL_SECONDS,
+            expires_at=now + _OTP_TTL_SECONDS,
         )
         with self._lock:
+            # Prune expired challenges to prevent unbounded memory growth.
+            for k in [key for key, val in self._challenges.items() if val.expires_at <= now]:
+                del self._challenges[k]
             self._challenges[(norm_channel, norm_target)] = challenge
 
         delivered = False
@@ -158,6 +167,14 @@ class OtpManager:
         else:
             delivered = _send_sms_twilio(norm_target, code)
 
+        if not delivered and is_production_env():
+            with self._lock:
+                self._challenges.pop((norm_channel, norm_target), None)
+            provider_name = "Email (SMTP)" if norm_channel == "email" else "SMS (Twilio)"
+            raise ConfigError(
+                f"{provider_name} provider is not configured on this production server."
+            )
+
         result: dict[str, Any] = {
             "sent": True,
             "channel": norm_channel,
@@ -165,7 +182,7 @@ class OtpManager:
             "expires_in_seconds": int(_OTP_TTL_SECONDS),
             "provider_delivered": delivered,
         }
-        # Only expose preview code when no external SMTP/SMS provider is configured
+        # Only expose preview code outside production when no external provider is set
         # so local/demo deployments remain testable without paid credentials.
         if not delivered:
             result["dev_code"] = code
@@ -224,8 +241,11 @@ class OAuthService:
     def create_auth_url(self, provider: str, redirect_uri: str) -> dict[str, str]:
         prov = provider.strip().lower()
         state = secrets.token_urlsafe(24)
+        now = time.time()
         with self._lock:
-            self._states[state] = (prov, time.time() + _OAUTH_STATE_TTL_SECONDS)
+            for k in [key for key, (_, exp) in self._states.items() if exp <= now]:
+                del self._states[k]
+            self._states[state] = (prov, now + _OAUTH_STATE_TTL_SECONDS)
 
         if prov == "google":
             client_id = os.environ.get("GOOGLE_CLIENT_ID", "").strip()

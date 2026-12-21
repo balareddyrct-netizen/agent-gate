@@ -289,6 +289,14 @@ class AccountStore:
                 self._save()
             return existed
 
+    def has_workspace_member(self, workspace_id: str, user_id: str) -> bool:
+        """Return True if `user_id` is a member of `workspace_id`."""
+        if not _SAFE_ID_RE.match(workspace_id):
+            return False
+        with self._lock:
+            ws = self._workspaces.get(workspace_id)
+            return ws is not None and user_id in ws.member_ids
+
     def list_workspaces(self, user_id: str | None = None) -> list[Workspace]:
         """List workspaces visible to the user (or all when unauthenticated admin mode)."""
         with self._lock:
