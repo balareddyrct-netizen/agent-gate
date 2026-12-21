@@ -614,3 +614,113 @@ class PostgresAccountStore:
             cur.execute("SELECT report FROM ag_run_history WHERE run_id = %s", (run_id,))
             row = cur.fetchone()
             return json.loads(str(row[0])) if row is not None else None
+
+    def list_studio_agents(self, workspace_id: str = "global") -> list[dict[str, Any]]:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT payload FROM ag_studio_agents WHERE workspace_id = %s ORDER BY updated_at",
+                (workspace_id,),
+            )
+            return [json.loads(str(r[0])) for r in cur.fetchall()]
+
+    def save_studio_agent(self, agent_dict: dict[str, Any], workspace_id: str = "global") -> None:
+        agent_id = str(agent_dict["id"])
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO ag_studio_agents (id, workspace_id, payload, updated_at) "
+                "VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, "
+                "updated_at = EXCLUDED.updated_at",
+                (agent_id, workspace_id, json.dumps(agent_dict), _now_iso()),
+            )
+
+    def delete_studio_agent(self, agent_id: str) -> None:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM ag_studio_agents WHERE id = %s", (agent_id,))
+
+    def list_studio_workflows(self, workspace_id: str = "global") -> list[dict[str, Any]]:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT payload FROM ag_studio_workflows WHERE workspace_id = %s "
+                "ORDER BY updated_at",
+                (workspace_id,),
+            )
+            return [json.loads(str(r[0])) for r in cur.fetchall()]
+
+    def save_studio_workflow(self, wf_dict: dict[str, Any], workspace_id: str = "global") -> None:
+        wf_id = str(wf_dict["id"])
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO ag_studio_workflows (id, workspace_id, payload, updated_at) "
+                "VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, "
+                "updated_at = EXCLUDED.updated_at",
+                (wf_id, workspace_id, json.dumps(wf_dict), _now_iso()),
+            )
+
+    def delete_studio_workflow(self, wf_id: str) -> None:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM ag_studio_workflows WHERE id = %s", (wf_id,))
+
+    def list_studio_agents(self, workspace_id: str = "global") -> list[dict[str, Any]]:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT payload FROM ag_studio_agents WHERE workspace_id = %s ORDER BY updated_at",
+                (workspace_id,),
+            )
+            return [json.loads(str(r[0])) for r in cur.fetchall()]
+
+    def save_studio_agent(
+        self, agent_dict: dict[str, Any], workspace_id: str = "global"
+    ) -> None:
+        agent_id = str(agent_dict["id"])
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO ag_studio_agents (id, workspace_id, payload, updated_at) "
+                "VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, "
+                "updated_at = EXCLUDED.updated_at",
+                (agent_id, workspace_id, json.dumps(agent_dict), _now_iso()),
+            )
+
+    def delete_studio_agent(self, agent_id: str) -> None:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM ag_studio_agents WHERE id = %s", (agent_id,))
+
+    def list_studio_workflows(self, workspace_id: str = "global") -> list[dict[str, Any]]:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT payload FROM ag_studio_workflows WHERE workspace_id = %s "
+                "ORDER BY updated_at",
+                (workspace_id,),
+            )
+            return [json.loads(str(r[0])) for r in cur.fetchall()]
+
+    def save_studio_workflow(
+        self, wf_dict: dict[str, Any], workspace_id: str = "global"
+    ) -> None:
+        wf_id = str(wf_dict["id"])
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO ag_studio_workflows (id, workspace_id, payload, updated_at) "
+                "VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, "
+                "updated_at = EXCLUDED.updated_at",
+                (wf_id, workspace_id, json.dumps(wf_dict), _now_iso()),
+            )
+
+    def delete_studio_workflow(self, wf_id: str) -> None:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM ag_studio_workflows WHERE id = %s", (wf_id,))

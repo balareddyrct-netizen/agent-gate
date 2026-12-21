@@ -140,10 +140,26 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   window.sessionStorage.clear();
+  window.location.hash = "";
 });
 
 describe("AgentGate Monochrome React UI", () => {
+  it("renders live Showcase landing page at root / for new visitors", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify(MOCK_SNAPSHOT), { status: 200 })
+    );
+
+    render(<App />);
+    expect(
+      await screen.findByText(/Catch prompt injections & runaway agent costs before they merge/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Run Live 15-Payload Attack Demo/i })
+    ).toBeInTheDocument();
+  });
+
   it("renders workspace report, switches polarity, and navigates tabs", async () => {
+    window.location.hash = "#/app";
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify(MOCK_SNAPSHOT), { status: 200 })
     );
@@ -175,6 +191,7 @@ describe("AgentGate Monochrome React UI", () => {
   });
 
   it("displays authentication form on 401 and unlocks after token submit", async () => {
+    window.location.hash = "#/app";
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(

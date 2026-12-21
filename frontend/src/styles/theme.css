@@ -24,6 +24,11 @@
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, monospace;
   --radius-sm: 4px;
   --radius-md: 8px;
+  --status-pass: #15803d;
+  --status-fail: #b91c1c;
+  --status-warn: #b45309;
+  --status-pass-bg: rgba(21, 128, 61, 0.09);
+  --status-fail-bg: rgba(185, 28, 28, 0.09);
 }
 
 :root[data-polarity="dark"] {
@@ -43,6 +48,11 @@
   --rail-border: #27272a;
   --code-bg: #050505;
   --code-ink: #ffffff;
+  --status-pass: #22c55e;
+  --status-fail: #ef4444;
+  --status-warn: #f59e0b;
+  --status-pass-bg: rgba(34, 197, 94, 0.14);
+  --status-fail-bg: rgba(239, 68, 68, 0.14);
   --hatch-fail: repeating-linear-gradient(-45deg,
       #000000,
       #000000 4px,
@@ -1884,6 +1894,108 @@ dialog.mono-dialog::backdrop {
     flex-wrap: wrap;
     padding: 10px 14px;
   }
+}
+
+/* YC Showcase Live Demo & SVG DAG Graph */
+.sc-demo-panel {
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  padding: 20px;
+  display: grid;
+  gap: 16px;
+}
+
+.sc-demo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-block-end: 12px;
+  border-block-end: 1px solid var(--border);
+}
+
+.sc-demo-empty {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 28px 18px;
+  text-align: center;
+  display: grid;
+  place-items: center;
+  background: var(--paper-subtle);
+}
+
+.sc-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 14px;
+}
+
+.sc-demo-card {
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 16px;
+  display: grid;
+  gap: 10px;
+  background: var(--paper);
+}
+
+.sc-demo-card.is-pass {
+  border-color: var(--status-pass);
+  background: var(--status-pass-bg);
+}
+
+.sc-demo-card.is-fail {
+  border-color: var(--status-fail);
+  background: var(--status-fail-bg);
+}
+
+.sc-demo-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11.5px;
+}
+
+.sc-hijack-box {
+  padding: 8px 10px;
+  border: 1px solid var(--status-fail);
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  color: var(--status-fail);
+  background: var(--paper);
+}
+
+.sc-safe-box {
+  padding: 8px 10px;
+  border: 1px solid var(--status-pass);
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  color: var(--status-pass);
+  background: var(--paper);
+}
+
+.badge-pass-accent {
+  border-color: var(--status-pass);
+  color: var(--status-pass);
+  background: var(--paper);
+}
+
+.badge-fail-accent {
+  border-color: var(--status-fail);
+  color: var(--status-fail);
+  background: var(--paper);
+}
+
+.dag-wrap {
+  overflow-x: auto;
+  padding: 4px 0;
+}
+
+.dag-svg {
+  display: block;
+  margin-inline: auto;
 }
 
 .help-chips {

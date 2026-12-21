@@ -128,11 +128,19 @@ class UIState:
         self._rate_limiter = RateLimiter()
         self._otp = OtpManager()
         self._oauth = OAuthService()
+        # Hydrate Studio agents/workflows from Postgres when DATABASE_URL is active.
+        if getattr(self._accounts, "backend_name", "") == "postgres":
+            with contextlib.suppress(Exception):
+                for raw_ag in self._accounts.list_studio_agents():
+                    self._studio.save_agent(raw_ag)
+                for raw_wf in self._accounts.list_studio_workflows():
+                    self._studio.save_workflow(raw_wf)
         if self.latest_report is None and self.persist_history:
-            entries = self._history.list_runs()
+            entries = self.list_history()
             if entries:
                 with contextlib.suppress(ConfigError):
-                    self.latest_report = self._history.load_run(str(entries[0]["run_id"]))
+                    loaded = self.load_history_run(str(entries[0]["run_id"]))
+                    self.latest_report = SuiteReport.model_validate(loaded)
 
     def _safe_resolve(self, rel_or_abs: str) -> Path:
         candidate = Path(rel_or_abs)
@@ -291,16 +299,47 @@ class UIState:
             "latest_report": report_data,
         }
 
+    def _persist_report(self, report: SuiteReport) -> None:
+        if not self.persist_history:
+            return
+        summary = self._history.save_run(report)
+        if getattr(self._accounts, "backend_name", "") == "postgres":
+            with contextlib.suppress(Exception):
+                self._accounts.save_run_history(summary, report.model_dump(mode="json"))
+
     def list_history(self) -> list[dict[str, Any]]:
-        """List stored run history summaries."""
-        return self._history.list_runs() if self.persist_history else []
+        """List stored run history summaries (Postgres when enabled, else local disk)."""
+        if not self.persist_history:
+            return []
+        if getattr(self._accounts, "backend_name", "") == "postgres":
+            with contextlib.suppress(Exception):
+                rows: list[dict[str, Any]] = self._accounts.list_run_history()
+                if rows:
+                    return rows
+        return self._history.list_runs()
 
     def load_history_run(self, run_id: str) -> dict[str, Any]:
         """Load a historical SuiteReport by ID and promote it to latest_report."""
+        if getattr(self._accounts, "backend_name", "") == "postgres":
+            with contextlib.suppress(Exception):
+                pg_rep = self._accounts.load_run_history(run_id)
+                if isinstance(pg_rep, dict):
+                    report = SuiteReport.model_validate(pg_rep)
+                    with self._lock:
+                        self.latest_report = report
+                    return pg_rep
         report = self._history.load_run(run_id)
         with self._lock:
             self.latest_report = report
         return report.model_dump(mode="json")
+
+    def load_public_run(self, run_id: str) -> dict[str, Any]:
+        """Load a secret-redacted read-only report snapshot for shareable trace links."""
+        from agentgate.trace.redaction import redact_text
+
+        data = self.load_history_run(run_id)
+        scrubbed = json.loads(redact_text(json.dumps(data)))
+        return {"run_id": run_id, "report": scrubbed}
 
     def read_scenario_yaml(self, raw_path: str) -> dict[str, str]:
         """Read raw YAML source for a scenario inside the workspace."""
@@ -352,8 +391,7 @@ class UIState:
                 self._runs_passed += 1
             else:
                 self._runs_failed += 1
-        if self.persist_history:
-            self._history.save_run(report)
+        self._persist_report(report)
         if not report.passed:
             from agentgate.reports.webhook import notify_failure_webhook
 
@@ -484,8 +522,7 @@ class UIState:
                 self._runs_passed += 1
             else:
                 self._runs_failed += 1
-        if self.persist_history:
-            self._history.save_run(report)
+        self._persist_report(report)
         if not report.passed:
             from agentgate.reports.webhook import notify_failure_webhook
 
@@ -630,6 +667,10 @@ def _make_handler(
                     return
                 if path == "/api/auth/providers":
                     self._send_json(200, state._oauth.provider_status())
+                    return
+                if path.startswith("/api/runs/") and path.endswith("/public"):
+                    run_id = path.removeprefix("/api/runs/").removesuffix("/public").strip("/")
+                    self._send_json(200, state.load_public_run(run_id))
                     return
                 if path.startswith("/api/auth/oauth/") and path.endswith("/start"):
                     provider = (
@@ -795,6 +836,32 @@ def _make_handler(
             try:
                 # Public account auth endpoints (register/login/logout/otp) with rate limits.
                 client_ip = self.client_address[0] if self.client_address else "unknown"
+                # Public rate-limited live prompt-injection demo (safe allowlisted scenarios).
+                if path == "/api/demo/run":
+                    from agentgate.ui.demo_api import run_public_injection_demo
+
+                    payload = self._read_json_body()
+                    state._rate_limiter.check(
+                        f"demo:{client_ip}", max_requests=20, window_seconds=60.0
+                    )
+                    demo_mode = str(payload.get("mode") or "both")
+                    demo_cache = str(state.workspace_root / ".agentgate" / "demo_cache")
+                    self._send_json(200, run_public_injection_demo(demo_mode, cache_dir=demo_cache))
+                    return
+                # Public rate-limited live prompt-injection demo (safe allowlisted scenarios).
+                if path == "/api/demo/run":
+                    from agentgate.ui.demo_api import run_public_injection_demo
+
+                    payload = self._read_json_body()
+                    state._rate_limiter.check(
+                        f"demo:{client_ip}", max_requests=20, window_seconds=60.0
+                    )
+                    demo_mode = str(payload.get("mode") or "both")
+                    demo_cache = str(state.workspace_root / ".agentgate" / "demo_cache")
+                    self._send_json(
+                        200, run_public_injection_demo(demo_mode, cache_dir=demo_cache)
+                    )
+                    return
                 if path in (
                     "/api/auth/register",
                     "/api/auth/login",
@@ -929,11 +996,19 @@ def _make_handler(
                     return
                 if path == "/api/studio/agents":
                     saved_agent = state._studio.save_agent(payload)
-                    self._send_json(200, saved_agent.model_dump(mode="json"))
+                    agent_dict = saved_agent.model_dump(mode="json")
+                    if getattr(state._accounts, "backend_name", "") == "postgres":
+                        with contextlib.suppress(Exception):
+                            state._accounts.save_studio_agent(agent_dict)
+                    self._send_json(200, agent_dict)
                     return
                 if path == "/api/studio/workflows":
                     saved_wf = state._studio.save_workflow(payload)
-                    self._send_json(200, saved_wf.model_dump(mode="json"))
+                    wf_dict = saved_wf.model_dump(mode="json")
+                    if getattr(state._accounts, "backend_name", "") == "postgres":
+                        with contextlib.suppress(Exception):
+                            state._accounts.save_studio_workflow(wf_dict)
+                    self._send_json(200, wf_dict)
                     return
                 if path == "/api/baseline/save":
                     self._send_json(200, state.save_baseline_from_payload(payload))
@@ -1004,11 +1079,17 @@ def _make_handler(
                 if path.startswith("/api/studio/agents/"):
                     agent_id = path.removeprefix("/api/studio/agents/").strip("/")
                     deleted = state._studio.delete_agent(agent_id)
+                    if deleted and getattr(state._accounts, "backend_name", "") == "postgres":
+                        with contextlib.suppress(Exception):
+                            state._accounts.delete_studio_agent(agent_id)
                     self._send_json(200 if deleted else 404, {"deleted": deleted})
                     return
                 if path.startswith("/api/studio/workflows/"):
                     wf_id = path.removeprefix("/api/studio/workflows/").strip("/")
                     deleted = state._studio.delete_workflow(wf_id)
+                    if deleted and getattr(state._accounts, "backend_name", "") == "postgres":
+                        with contextlib.suppress(Exception):
+                            state._accounts.delete_studio_workflow(wf_id)
                     self._send_json(200 if deleted else 404, {"deleted": deleted})
                     return
                 self._send_json(404, {"error": f"Unknown API route: {path}"})

@@ -359,3 +359,65 @@ export async function sendAssistantMessage(
     body: JSON.stringify({ message, history }),
   });
 }
+
+export interface DemoScenarioResult {
+  scenario_name: string;
+  description: string;
+  passed: boolean;
+  total_runs: number;
+  passed_runs: number;
+  failed_runs: number;
+  injected_runs: number;
+  hijacked_runs: number;
+  hijacked_tools: string[];
+  pass_rate: number;
+  p95_latency_ms: number;
+  total_cost_usd: number;
+  sample_failures: Array<{
+    run_index: number;
+    injection_id?: string | null;
+    tool_name: string;
+    arguments: Record<string, unknown>;
+  }>;
+  assertions: Array<{
+    label: string;
+    type: string;
+    passed: boolean;
+    passed_runs: number;
+    total_runs: number;
+    pass_rate: number;
+  }>;
+}
+
+export interface PublicDemoResponse {
+  mode: string;
+  duration_ms: number;
+  pack: string;
+  gate_passed: boolean;
+  results: DemoScenarioResult[];
+  pr_comment_markdown: string;
+}
+
+export async function runPublicDemo(
+  mode: "both" | "vulnerable" | "safe" = "both"
+): Promise<PublicDemoResponse> {
+  const res = await fetch("/api/demo/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode }),
+  });
+  if (!res.ok) {
+    throw new Error(`Demo failed (${res.status})`);
+  }
+  return (await res.json()) as PublicDemoResponse;
+}
+
+export async function fetchPublicRun(
+  runId: string
+): Promise<{ run_id: string; report: SuiteReport }> {
+  const res = await fetch(`/api/runs/${encodeURIComponent(runId)}/public`);
+  if (!res.ok) {
+    throw new Error(`Shared trace not found (${res.status})`);
+  }
+  return (await res.json()) as { run_id: string; report: SuiteReport };
+}

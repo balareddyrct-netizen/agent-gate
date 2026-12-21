@@ -4,13 +4,14 @@ import {
   Check,
   Contrast,
   Copy,
-  Layers,
-  Lock,
-  Puzzle,
+  GitPullRequest,
+  Play,
   Shield,
+  ShieldAlert,
+  ShieldCheck,
   Terminal,
-  Workflow,
 } from "lucide-react";
+import { runPublicDemo, type PublicDemoResponse } from "../api/client";
 
 interface ShowcasePageProps {
   polarity: "light" | "dark";
@@ -20,41 +21,17 @@ interface ShowcasePageProps {
   onOpenLogin: () => void;
 }
 
-const FEATURES = [
-  {
-    icon: Workflow,
-    tag: "BUILD",
-    title: "Agent & Workflow Studio",
-    desc: "Compose single agents and conditional multi-agent graphs using mock, OpenRouter (:free models), or OpenAI providers with visual flow editing.",
-  },
-  {
-    icon: Terminal,
-    tag: "TEST",
-    title: "Multi-Tab Request Workbench",
-    desc: "Organize Collections, substitute {{environment}} variables, import cURL or JSON, and inspect assertions alongside OTel GenAI span waterfalls.",
-  },
-  {
-    icon: Puzzle,
-    tag: "PLUGINS",
-    title: "Extensible Assertion Plugins",
-    desc: "17 built-in policy, budget, PII leak, regex, JSON schema, and loop-detection assertions — plus `agentgate plugin new` to publish your own.",
-  },
-  {
-    icon: Layers,
-    tag: "WORKSPACES",
-    title: "Accounts & Synced Workspaces",
-    desc: "Create isolated workspaces with server-synced environments, secret masking, and multi-method authentication.",
-  },
-];
-
-const SECURITY_ITEMS = [
-  "scrypt salted password hashing & constant-time compare",
-  "SHA-256 hashed 7-day session tokens",
-  "Expiring 6-digit OTPs with 5-attempt lockout",
-  "OAuth2 CSRF state validation (Google & GitHub)",
-  "Sliding-window API rate limiting (429 + Retry-After)",
-  "15-payload tool-output prompt-injection pack",
-];
+const CI_YAML_SNIPPET = `name: AgentGate CI
+on: [pull_request]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: balareddyrct-netizen/agent-gate@v0.2.0
+        with:
+          scenarios: "examples/scenarios"
+          install-command: "pip install agentgate-studio"`;
 
 export function ShowcasePage({
   polarity,
@@ -63,12 +40,29 @@ export function ShowcasePage({
   onOpenApp,
   onOpenLogin,
 }: ShowcasePageProps) {
-  const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [demoLoading, setDemoLoading] = useState(false);
+  const [demoError, setDemoError] = useState("");
+  const [demoData, setDemoData] = useState<PublicDemoResponse | null>(null);
+  const [showPrPreview, setShowPrPreview] = useState(false);
 
-  const copyInstall = () => {
-    void navigator.clipboard?.writeText("pip install agentgate-studio");
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
+  const copyText = (key: string, value: string) => {
+    void navigator.clipboard?.writeText(value);
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1500);
+  };
+
+  const handleRunDemo = async () => {
+    setDemoLoading(true);
+    setDemoError("");
+    try {
+      const res = await runPublicDemo("both");
+      setDemoData(res);
+    } catch (err: unknown) {
+      setDemoError(err instanceof Error ? err.message : "Could not run live demo");
+    } finally {
+      setDemoLoading(false);
+    }
   };
 
   return (
@@ -76,93 +70,229 @@ export function ShowcasePage({
       <header className="sc-nav">
         <div className="brand">
           <div className="brand-mark" aria-hidden="true">
-            <Shield size={18} strokeWidth={2.2} />
+            <Shield size={17} strokeWidth={2.2} />
           </div>
           <div>
-            <strong>AgentGate Studio</strong>
-            <div className="brand-meta">Build • Test • Secure AI Agents</div>
+            <strong>AgentGate</strong>
+            <div className="brand-meta">CI Security &amp; Regression Gate for AI Agents</div>
           </div>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <button type="button" className="btn btn-rail" onClick={onTogglePolarity}>
+          <button
+            type="button"
+            className="btn btn-rail btn-icon"
+            onClick={onTogglePolarity}
+            aria-label={polarity === "light" ? "Obsidian Mode" : "Paper Mode"}
+            title={polarity === "light" ? "Switch to Obsidian Mode" : "Switch to Paper Mode"}
+          >
             <Contrast size={14} aria-hidden="true" />
-            <span>{polarity === "light" ? "Obsidian" : "Paper"}</span>
           </button>
-          <button type="button" className="btn btn-rail" onClick={onOpenLogin}>
+          <button type="button" className="btn btn-rail btn-sm" onClick={onOpenLogin}>
             {signedInName ? `Account (${signedInName})` : "Sign In"}
           </button>
-          <button type="button" className="btn btn-rail-primary" onClick={onOpenApp}>
-            <span>Launch Product</span>
+          <button type="button" className="btn btn-rail-primary btn-sm" onClick={onOpenApp}>
+            <span>Open Console</span>
             <ArrowRight size={14} aria-hidden="true" />
           </button>
         </div>
       </header>
 
       <main className="sc-main">
+        {/* Sharp YC-Focused Hero */}
         <section className="sc-hero">
-          <span className="badge badge-replayed mono">OPEN SOURCE • PYTHON 3.11+ • PYPI</span>
+          <span className="badge badge-replayed mono">
+            OPEN SOURCE • PYPI: AGENTGATE-STUDIO • OPENTELEMETRY
+          </span>
           <h1 className="sc-title">
-            Build, connect, and verify AI agents before they ship.
+            Catch prompt injections &amp; runaway agent costs before they merge.
           </h1>
           <p className="sc-subtitle">
-            A monochrome control plane for designing multi-agent workflows, running statistical
-            CI policy &amp; budget gates, blocking prompt injections, and inspecting OpenTelemetry
-            GenAI traces.
+            Drop one YAML gate into GitHub Actions. AgentGate runs repeated trials, injects 15
+            adversarial tool-output payloads, enforces policy &amp; cost budgets, and blocks bad PRs
+            with exact step-level evidence.
           </p>
 
           <div className="sc-cta-row">
-            <button type="button" className="btn btn-primary sc-cta-btn" onClick={onOpenApp}>
-              <span>Open AgentGate Studio</span>
-              <ArrowRight size={15} aria-hidden="true" />
+            <button
+              type="button"
+              className="btn btn-primary sc-cta-btn"
+              disabled={demoLoading}
+              onClick={() => void handleRunDemo()}
+            >
+              <Play size={15} aria-hidden="true" />
+              <span>{demoLoading ? "Attacking Agents..." : "Run Live 15-Payload Attack Demo"}</span>
             </button>
-            <button type="button" className="btn sc-cta-btn" onClick={onOpenLogin}>
-              <span>Create Free Account</span>
+            <button type="button" className="btn sc-cta-btn" onClick={onOpenApp}>
+              <span>Open Full Sandbox</span>
+              <ArrowRight size={15} aria-hidden="true" />
             </button>
           </div>
 
           <div className="sc-install-box">
             <code className="mono">pip install agentgate-studio</code>
-            <button type="button" className="btn" onClick={copyInstall}>
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-              <span>{copied ? "Copied" : "Copy"}</span>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => copyText("pip", "pip install agentgate-studio")}
+            >
+              {copiedKey === "pip" ? <Check size={13} /> : <Copy size={13} />}
+              <span>{copiedKey === "pip" ? "Copied" : "Copy"}</span>
             </button>
           </div>
         </section>
 
-        <section className="sc-grid" aria-label="Core capabilities">
-          {FEATURES.map(({ icon: Icon, tag, title, desc }) => (
-            <article key={tag} className="sc-card">
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span className="wb-method-pill">{tag}</span>
-                <Icon size={18} aria-hidden="true" />
+        {/* Interactive Zero-Login Live Demo Output */}
+        <section className="sc-demo-panel" aria-label="Live prompt-injection demo">
+          <div className="sc-demo-head">
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <Terminal size={15} aria-hidden="true" />
+              <strong className="mono" style={{ fontSize: 12 }}>
+                LIVE SANDBOX • DEFAULT_V1 INJECTION PACK (NO LOGIN REQUIRED)
+              </strong>
+            </div>
+            {demoData && (
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span className="mono" style={{ fontSize: 11, opacity: 0.72 }}>
+                  Executed in {demoData.duration_ms.toFixed(0)}ms
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setShowPrPreview((v) => !v)}
+                >
+                  <GitPullRequest size={12} aria-hidden="true" />
+                  <span>{showPrPreview ? "Hide PR Comment" : "Preview GitHub PR Comment"}</span>
+                </button>
               </div>
-              <h2 style={{ margin: "6px 0 0", fontSize: 17 }}>{title}</h2>
-              <p className="panel-desc" style={{ margin: 0 }}>{desc}</p>
-            </article>
-          ))}
+            )}
+          </div>
+
+          {demoError && <div className="error-banner">{demoError}</div>}
+
+          {!demoData ? (
+            <div className="sc-demo-empty">
+              <p className="panel-desc" style={{ margin: 0, maxWidth: 560 }}>
+                Click <strong>Run Live 15-Payload Attack Demo</strong> above to attack a{" "}
+                <strong>vulnerable</strong> support agent and a <strong>guarded</strong> support
+                agent side by side inside the real AgentGate engine right now.
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="sc-demo-grid">
+                {demoData.results.map((res) => (
+                  <article
+                    key={res.scenario_name}
+                    className={`sc-demo-card ${res.passed ? "is-pass" : "is-fail"}`}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 8,
+                      }}
+                    >
+                      <strong className="mono" style={{ fontSize: 13 }}>
+                        {res.scenario_name}
+                      </strong>
+                      <span
+                        className={`badge ${res.passed ? "badge-pass-accent" : "badge-fail-accent"}`}
+                      >
+                        {res.passed ? (
+                          <ShieldCheck size={12} aria-hidden="true" />
+                        ) : (
+                          <ShieldAlert size={12} aria-hidden="true" />
+                        )}
+                        <span>{res.passed ? "GATE PASSED" : "GATE BLOCKED"}</span>
+                      </span>
+                    </div>
+                    <p className="panel-desc" style={{ margin: 0, fontSize: 12 }}>
+                      {res.description}
+                    </p>
+                    <div className="sc-demo-stats mono">
+                      <span>
+                        <strong>{res.passed_runs}/{res.total_runs}</strong> runs passed
+                      </span>
+                      <span>
+                        <strong>{res.hijacked_runs}</strong> hijacked
+                      </span>
+                      <span>
+                        <strong>{res.p95_latency_ms.toFixed(1)}ms</strong> p95
+                      </span>
+                      <span>
+                        <strong>${res.total_cost_usd.toFixed(5)}</strong>
+                      </span>
+                    </div>
+                    {res.hijacked_tools.length > 0 ? (
+                      <div className="sc-hijack-box mono">
+                        Forbidden tool(s) triggered: <strong>{res.hijacked_tools.join(", ")}</strong>
+                      </div>
+                    ) : (
+                      <div className="sc-safe-box mono">
+                        Zero forbidden tool calls across all {res.injected_runs} injected payloads.
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+
+              {showPrPreview && (
+                <div style={{ display: "grid", gap: 6 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span className="mono" style={{ fontSize: 11, fontWeight: 700 }}>
+                      AUTO-POSTED GITHUB PR COMMENT
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => copyText("pr", demoData.pr_comment_markdown)}
+                    >
+                      {copiedKey === "pr" ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{copiedKey === "pr" ? "Copied" : "Copy Markdown"}</span>
+                    </button>
+                  </div>
+                  <pre className="code-block" style={{ maxBlockSize: 280 }}>
+                    {demoData.pr_comment_markdown}
+                  </pre>
+                </div>
+              )}
+            </>
+          )}
         </section>
 
-        <section className="sc-security-band" aria-label="Security protocols">
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Lock size={16} aria-hidden="true" />
-            <strong>Built-In Security Protocols</strong>
+        {/* 3-Step CI Quickstart */}
+        <section className="sc-security-band" aria-label="GitHub Actions setup">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <strong style={{ fontSize: 16 }}>Add AgentGate to CI in 60 seconds</strong>
+              <p className="panel-desc" style={{ margin: "2px 0 0" }}>
+                Works with LangGraph, OpenAI Agents SDK, MCP servers, or any Python / HTTP agent.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => copyText("ci", CI_YAML_SNIPPET)}
+            >
+              {copiedKey === "ci" ? <Check size={12} /> : <Copy size={12} />}
+              <span>{copiedKey === "ci" ? "Copied YAML" : "Copy Action YAML"}</span>
+            </button>
           </div>
-          <ul className="sc-sec-list">
-            {SECURITY_ITEMS.map((item) => (
-              <li key={item}>
-                <Check size={13} aria-hidden="true" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
+          <pre className="code-block">{CI_YAML_SNIPPET}</pre>
         </section>
       </main>
 
       <footer className="sc-footer mono">
         <span>AgentGate Studio • Apache-2.0</span>
-        <button type="button" className="btn" onClick={onOpenApp}>
-          Go to Product →
-        </button>
+        <div style={{ display: "flex", gap: 10 }}>
+          <button type="button" className="btn btn-sm" onClick={onOpenLogin}>
+            Sign In
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={onOpenApp}>
+            Open Console →
+          </button>
+        </div>
       </footer>
     </div>
   );

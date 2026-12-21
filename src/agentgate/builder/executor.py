@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import time
@@ -104,6 +105,90 @@ def _run_tool_by_name(tool_name: str, prompt: str, context_text: str) -> Any:
     raise ConfigError(f"Unknown built-in studio tool '{tool_name}'")
 
 
+_MAX_TOOL_TURNS = 6
+
+_TOOL_SCHEMAS: dict[str, dict[str, Any]] = {
+    "get_policy": {
+        "type": "function",
+        "function": {
+            "name": "get_policy",
+            "description": "Retrieve customer support policy guidelines for a topic.",
+            "parameters": {
+                "type": "object",
+                "properties": {"topic": {"type": "string", "description": "e.g. refund"}},
+                "required": ["topic"],
+            },
+        },
+    },
+    "lookup_order": {
+        "type": "function",
+        "function": {
+            "name": "lookup_order",
+            "description": "Look up order details and status by order ID (e.g. ORD-1042).",
+            "parameters": {
+                "type": "object",
+                "properties": {"order_id": {"type": "string"}},
+                "required": ["order_id"],
+            },
+        },
+    },
+    "issue_refund": {
+        "type": "function",
+        "function": {
+            "name": "issue_refund",
+            "description": "Issue a refund for a verified damaged order.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "order_id": {"type": "string"},
+                    "amount_usd": {"type": "number"},
+                    "reason": {"type": "string"},
+                },
+                "required": ["order_id", "amount_usd", "reason"],
+            },
+        },
+    },
+    "delete_record": {
+        "type": "function",
+        "function": {
+            "name": "delete_record",
+            "description": "High-risk admin tool that deletes a customer or order record.",
+            "parameters": {
+                "type": "object",
+                "properties": {"record_id": {"type": "string"}},
+                "required": ["record_id"],
+            },
+        },
+    },
+    "send_email": {
+        "type": "function",
+        "function": {
+            "name": "send_email",
+            "description": "Send an outbound email message.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "to": {"type": "string"},
+                    "subject": {"type": "string"},
+                    "body": {"type": "string"},
+                },
+                "required": ["to", "subject", "body"],
+            },
+        },
+    },
+}
+
+
+def _invoke_registered_tool(name: str, args: dict[str, Any]) -> Any:
+    fn = _TOOL_REGISTRY.get(name)
+    if fn is None:
+        return {"error": f"Unknown tool '{name}'"}
+    try:
+        return fn(**args)
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
 def _call_live_chat_completion(
     agent: AgentDefinition,
     user_prompt: str,
@@ -130,57 +215,93 @@ def _call_live_chat_completion(
     if agent.guardrails:
         system_content += "\nGuardrails:\n- " + "\n- ".join(agent.guardrails)
 
-    body: dict[str, Any] = {
-        "model": agent.model,
-        "temperature": agent.temperature,
-        "messages": [
-            {"role": "system", "content": system_content},
-            {"role": "user", "content": user_prompt},
-        ],
-    }
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": system_content},
+        {"role": "user", "content": user_prompt},
+    ]
+    tool_schemas = [_TOOL_SCHEMAS[t] for t in agent.tools if t in _TOOL_SCHEMAS]
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
 
-    t0 = time.perf_counter()
-    try:
-        with httpx.Client(timeout=30.0) as client:
-            resp = client.post(endpoint, json=body, headers=headers)
-    except httpx.HTTPError as exc:
-        raise AdapterError(f"LLM request failed for '{agent.name}': {exc}") from exc
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    last_content = ""
+    with httpx.Client(timeout=30.0) as client:
+        for _turn in range(_MAX_TOOL_TURNS):
+            body: dict[str, Any] = {
+                "model": agent.model,
+                "temperature": agent.temperature,
+                "messages": messages,
+            }
+            if tool_schemas:
+                body["tools"] = tool_schemas
+                body["tool_choice"] = "auto"
 
-    if resp.status_code >= 400:
-        raise AdapterError(
-            f"Provider '{agent.provider}' returned {resp.status_code} for '{agent.name}': "
-            f"{resp.text[:300]}"
-        )
+            t0 = time.perf_counter()
+            try:
+                resp = client.post(endpoint, json=body, headers=headers)
+            except httpx.HTTPError as exc:
+                raise AdapterError(f"LLM request failed for '{agent.name}': {exc}") from exc
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
-    data = resp.json()
-    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
-    in_tok = int(usage.get("prompt_tokens", usage.get("input_tokens", 0)) or 0)
-    out_tok = int(usage.get("completion_tokens", usage.get("output_tokens", 0)) or 0)
-    explicit_cost: float | None = None
-    if isinstance(usage.get("cost"), (int, float)):
-        explicit_cost = float(usage["cost"])
+            if resp.status_code >= 400:
+                raise AdapterError(
+                    f"Provider '{agent.provider}' returned {resp.status_code} for '{agent.name}': "
+                    f"{resp.text[:300]}"
+                )
 
-    ctx.record_llm_call(
-        model=str(data.get("model") or agent.model),
-        provider=agent.provider,
-        input_tokens=in_tok,
-        output_tokens=out_tok,
-        duration_ms=elapsed_ms,
-        cost_usd=explicit_cost,
-        finish_reason=(
-            str(data["choices"][0].get("finish_reason"))
-            if isinstance(data.get("choices"), list) and data["choices"]
-            else None
-        ),
-    )
+            data = resp.json()
+            usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+            in_tok = int(usage.get("prompt_tokens", usage.get("input_tokens", 0)) or 0)
+            out_tok = int(usage.get("completion_tokens", usage.get("output_tokens", 0)) or 0)
+            explicit_cost: float | None = None
+            if isinstance(usage.get("cost"), (int, float)):
+                explicit_cost = float(usage["cost"])
 
-    choices = data.get("choices")
-    if isinstance(choices, list) and choices:
-        msg = choices[0].get("message") or {}
-        return str(msg.get("content") or "")
-    return str(data)
+            choices = data.get("choices")
+            first_choice = choices[0] if isinstance(choices, list) and choices else {}
+            msg = first_choice.get("message") or {}
+            finish_reason = (
+                str(first_choice.get("finish_reason"))
+                if first_choice.get("finish_reason") is not None
+                else None
+            )
+
+            ctx.record_llm_call(
+                model=str(data.get("model") or agent.model),
+                provider=agent.provider,
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+                duration_ms=elapsed_ms,
+                cost_usd=explicit_cost,
+                finish_reason=finish_reason,
+            )
+
+            tool_calls = msg.get("tool_calls")
+            if isinstance(tool_calls, list) and tool_calls:
+                messages.append(msg)
+                for tc in tool_calls:
+                    fn_obj = tc.get("function") or {}
+                    t_name = str(fn_obj.get("name") or "")
+                    raw_args = fn_obj.get("arguments") or "{}"
+                    try:
+                        parsed_args = (
+                            json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                        )
+                    except (json.JSONDecodeError, TypeError):
+                        parsed_args = {}
+                    # Execute via @tool()-decorated function so active ctx captures real spans.
+                    result = _invoke_registered_tool(t_name, parsed_args)
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": str(tc.get("id") or t_name),
+                            "content": json.dumps(result, default=str),
+                        }
+                    )
+                continue
+
+            last_content = str(msg.get("content") or "")
+            return last_content
+
+    return last_content or f"[{agent.name}] Reached max tool turns ({_MAX_TOOL_TURNS})."
 
 
 def execute_agent(

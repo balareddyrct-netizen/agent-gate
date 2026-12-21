@@ -146,36 +146,33 @@ export function LoginPage({
             </p>
           </div>
 
-          <div className="login-oauth-grid">
-            <button
-              type="button"
-              className="btn login-oauth-btn"
-              disabled={busy}
-              onClick={() => void handleOAuth("google")}
-            >
-              <span>Continue with Google</span>
-              {providers && !providers.google && (
-                <span className="mono muted" style={{ fontSize: 10 }}>
-                  (env setup)
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              className="btn login-oauth-btn"
-              disabled={busy}
-              onClick={() => void handleOAuth("github")}
-            >
-              <span>Continue with GitHub</span>
-              {providers && !providers.github && (
-                <span className="mono muted" style={{ fontSize: 10 }}>
-                  (env setup)
-                </span>
-              )}
-            </button>
-          </div>
-
-          <div className="login-divider mono">OR</div>
+          {providers && (providers.google || providers.github) ? (
+            <>
+              <div className="login-oauth-grid">
+                {providers.google ? (
+                  <button
+                    type="button"
+                    className="btn login-oauth-btn"
+                    disabled={busy}
+                    onClick={() => void handleOAuth("google")}
+                  >
+                    <span>Continue with Google</span>
+                  </button>
+                ) : null}
+                {providers.github ? (
+                  <button
+                    type="button"
+                    className="btn login-oauth-btn"
+                    disabled={busy}
+                    onClick={() => void handleOAuth("github")}
+                  >
+                    <span>Continue with GitHub</span>
+                  </button>
+                ) : null}
+              </div>
+              <div className="login-divider mono">OR</div>
+            </>
+          ) : null}
 
           <div className="wb-subtabs" role="tablist" aria-label="Sign-in method">
             {(
@@ -329,6 +326,12 @@ export function LoginPage({
               )}
             </form>
           )}
+
+          <div style={{ textAlign: "center", paddingTop: 4 }}>
+            <button type="button" className="btn-ghost btn-sm" onClick={onBackToShowcase}>
+              Try the Live Prompt-Injection Demo without signing in →
+            </button>
+          </div>
         </section>
       </main>
     </div>

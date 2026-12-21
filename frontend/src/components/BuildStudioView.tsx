@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ArrowRight, GitBranch, Plus, Save, Trash2, Wrench } from "lucide-react";
+import { WorkflowGraph } from "./WorkflowGraph";
 import type {
   AgentDefinition,
   AgentProvider,
@@ -165,10 +166,10 @@ export function BuildStudioView({
       (newNodeKind === "agent"
         ? `Agent ${idx}`
         : newNodeKind === "tool"
-        ? `Tool ${idx}`
-        : newNodeKind === "condition"
-        ? `Check ${idx}`
-        : "Output");
+          ? `Tool ${idx}`
+          : newNodeKind === "condition"
+            ? `Check ${idx}`
+            : "Output");
     const node: WorkflowNode = {
       id,
       kind: newNodeKind,
@@ -575,28 +576,9 @@ export function BuildStudioView({
               />
             </div>
 
-            {/* Visual Monochrome Workflow Diagram */}
+            {/* Interactive SVG DAG Graph */}
             <div className="workflow-canvas" aria-label="Connected workflow diagram">
-              <div className="workflow-canvas-nodes">
-                {editingWf.nodes.map((node, idx) => (
-                  <div key={node.id} className="workflow-node-wrap">
-                    <div
-                      className={`workflow-node ${
-                        node.id === editingWf.entry_node_id ? "is-entry" : ""
-                      }`}
-                    >
-                      <span className="mono workflow-node-kind">
-                        {node.kind}
-                        {node.id === editingWf.entry_node_id ? " • ENTRY" : ""}
-                      </span>
-                      <strong>{node.label}</strong>
-                    </div>
-                    {idx < editingWf.nodes.length - 1 ? (
-                      <ArrowRight size={16} aria-hidden="true" style={{ flexShrink: 0 }} />
-                    ) : null}
-                  </div>
-                ))}
-              </div>
+              <WorkflowGraph workflow={editingWf} />
             </div>
 
             {/* Nodes Editor */}

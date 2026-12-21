@@ -31,6 +31,7 @@ import {
   exportStandaloneHtml,
   fetchAuthMe,
   fetchHistory,
+  fetchPublicRun,
   fetchScenarioYaml,
   fetchWorkspace,
   fetchWorkspaceEnvs,
@@ -54,6 +55,7 @@ import { AssertionsView } from "./components/AssertionsView";
 import { BaselineAndYamlView } from "./components/BaselineAndYamlView";
 import { BuildStudioView } from "./components/BuildStudioView";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette";
+import { DiffCompareView } from "./components/DiffCompareView";
 import { EnvironmentsModal } from "./components/EnvironmentsModal";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { HelpDrawer } from "./components/HelpDrawer";
@@ -97,11 +99,13 @@ type TabId = "tester" | "assertions" | "trace" | "security" | "plugins" | "basel
 type AppPage = "app" | "showcase" | "login";
 
 function readInitialPage(): AppPage {
-  if (typeof window === "undefined") return "app";
+  if (typeof window === "undefined") return "showcase";
   const hash = window.location.hash || "";
-  if (hash.startsWith("#/showcase")) return "showcase";
+  if (hash.startsWith("#/app") || hash.startsWith("#/trace/")) return "app";
   if (hash.startsWith("#/login")) return "login";
-  return "app";
+  if (hash.startsWith("#/showcase")) return "showcase";
+  // Returning authenticated users go straight to the app; new visitors hit the live demo!
+  return getStoredAuthToken() ? "app" : "showcase";
 }
 
 export function App() {
@@ -177,6 +181,21 @@ export function App() {
     if (typeof window === "undefined") return;
     // Handle OAuth2 callback redirect: /#/app?session=ag_...
     const hash = window.location.hash || "";
+    if (hash.startsWith("#/trace/")) {
+      const runId = decodeURIComponent(hash.slice("#/trace/".length).split("?")[0] || "");
+      if (runId) {
+        void fetchPublicRun(runId)
+          .then((res) => {
+            setReport(res.report);
+            setSelectedScenarioName(res.report.scenarios[0]?.scenario_name ?? "");
+            setActiveTab("trace");
+            setStatusNote(`Loaded shared trace ${runId}`);
+          })
+          .catch(() => {
+            setErrorMsg(`Shared trace '${runId}' not found.`);
+          });
+      }
+    }
     const qIdx = hash.indexOf("?");
     if (qIdx >= 0) {
       const params = new URLSearchParams(hash.slice(qIdx + 1));
@@ -1134,8 +1153,15 @@ export function App() {
                 ) : null}
 
                 {activeTab === "assertions" ? (
-                  activeScenarioReport ? (
-                    <AssertionsView scenario={activeScenarioReport} />
+                  activeScenarioReport && report ? (
+                    <div style={{ display: "grid", gap: 14 }}>
+                      <DiffCompareView
+                        report={report}
+                        scenario={activeScenarioReport}
+                        latestRunId={historyEntries[0]?.run_id ?? null}
+                      />
+                      <AssertionsView scenario={activeScenarioReport} />
+                    </div>
                   ) : (
                     <div className="empty-state">
                       <strong>No scenario execution yet</strong>
