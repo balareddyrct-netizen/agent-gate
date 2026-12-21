@@ -895,6 +895,46 @@ def _make_handler(
                 if path == "/api/test":
                     self._send_json(200, state.run_adhoc_test(payload))
                     return
+                if path == "/api/assistant/chat":
+                    from agentgate.assertions.registry import AssertionRegistry
+                    from agentgate.ui.assistant import answer_query
+
+                    state._rate_limiter.check(
+                        f"assistant:{client_ip}", max_requests=20, window_seconds=60.0
+                    )
+                    latest_summary: dict[str, Any] | None = None
+                    with state._lock:
+                        rep = state.latest_report
+                        if rep is not None:
+                            failed_labels = [
+                                f"{sc.scenario_name}: {a.assertion_label} "
+                                f"({a.passed_runs}/{a.total_runs} passed)"
+                                for sc in rep.scenarios
+                                for a in sc.assertions
+                                if not a.passed
+                            ]
+                            latest_summary = {
+                                "passed": rep.passed,
+                                "passed_scenarios": rep.passed_scenarios,
+                                "total_scenarios": rep.total_scenarios,
+                                "total_cost_usd": rep.total_cost_usd,
+                                "failed_assertions": failed_labels[:10],
+                            }
+                    ctx_summary = {
+                        "project": state.config.project,
+                        "agents_count": len(state._studio.list_agents()),
+                        "workflows_count": len(state._studio.list_workflows()),
+                        "plugins_count": len(AssertionRegistry.default().available_types()),
+                        "latest_report": latest_summary,
+                    }
+                    raw_hist = payload.get("history")
+                    res = answer_query(
+                        str(payload.get("message") or ""),
+                        context=ctx_summary,
+                        history=raw_hist if isinstance(raw_hist, list) else None,
+                    )
+                    self._send_json(200, res)
+                    return
                 if path == "/api/studio/agents":
                     saved_agent = state._studio.save_agent(payload)
                     self._send_json(200, saved_agent.model_dump(mode="json"))

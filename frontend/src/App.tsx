@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   FileJson,
+  HelpCircle,
   History,
   Lock,
   Play,
@@ -51,6 +52,7 @@ import { AssertionsView } from "./components/AssertionsView";
 import { BaselineAndYamlView } from "./components/BaselineAndYamlView";
 import { BuildStudioView } from "./components/BuildStudioView";
 import { EnvironmentsModal } from "./components/EnvironmentsModal";
+import { HelpDrawer } from "./components/HelpDrawer";
 import { HistoryView } from "./components/HistoryView";
 import { ImportModal } from "./components/ImportModal";
 import { LoginPage } from "./components/LoginPage";
@@ -112,6 +114,7 @@ export function App() {
   const [importOpen, setImportOpen] = useState<boolean>(false);
   const [envsOpen, setEnvsOpen] = useState<boolean>(false);
   const [accountOpen, setAccountOpen] = useState<boolean>(false);
+  const [helpOpen, setHelpOpen] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
   const [accountWorkspaces, setAccountWorkspaces] = useState<AccountWorkspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>("");
@@ -589,6 +592,14 @@ export function App() {
             ))}
             <option value="__manage__">+ Create / Edit Environment...</option>
           </select>
+          <button
+            type="button"
+            className="btn btn-rail"
+            onClick={() => setHelpOpen(true)}
+          >
+            <HelpCircle size={14} aria-hidden="true" />
+            <span>Ask AI</span>
+          </button>
           <button
             type="button"
             className="btn btn-rail"
@@ -1283,6 +1294,7 @@ export function App() {
           });
         }}
       />
+      <HelpDrawer open={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }

@@ -341,3 +341,20 @@ export async function verifyOtp(
 export async function startOAuth(provider: "google" | "github"): Promise<{ url: string; state: string }> {
   return requestJson<{ url: string; state: string }>(`/api/auth/oauth/${provider}/start`);
 }
+
+export interface AssistantChatResponse {
+  reply: string;
+  mode: "openrouter" | "openai" | "builtin";
+  model: string;
+}
+
+export async function sendAssistantMessage(
+  message: string,
+  history: Array<{ role: "user" | "assistant"; content: string }>
+): Promise<AssistantChatResponse> {
+  return requestJson<AssistantChatResponse>("/api/assistant/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message, history }),
+  });
+}

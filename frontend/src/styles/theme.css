@@ -1634,3 +1634,109 @@ dialog.mono-dialog::backdrop {
   flex: 1;
   border-block-start: 1px solid var(--border);
 }
+
+/* Monochrome Ask AI Help Drawer */
+.help-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(0, 0, 0, 0.52);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.help-drawer {
+  inline-size: min(440px, 100vw);
+  block-size: 100dvh;
+  background: var(--paper);
+  color: var(--ink);
+  border-inline-start: 2px solid var(--border-strong);
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+}
+
+.help-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-block-end: 1px solid var(--border-strong);
+  background: var(--rail-bg);
+  color: var(--rail-ink);
+}
+
+.help-drawer-head .muted {
+  color: var(--rail-ink);
+  opacity: 0.72;
+}
+
+.help-drawer-head .btn-ghost {
+  color: var(--rail-ink);
+}
+
+.help-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px;
+  border-block-end: 1px solid var(--border);
+  background: var(--paper-subtle);
+}
+
+.help-chip {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
+.help-messages {
+  padding: 14px;
+  overflow-y: auto;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.help-bubble {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 6px;
+  max-inline-size: 92%;
+}
+
+.help-bubble.is-user {
+  justify-self: end;
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+
+.help-bubble.is-user .muted {
+  color: var(--paper);
+  opacity: 0.72;
+}
+
+.help-bubble.is-bot {
+  justify-self: start;
+  background: var(--paper-subtle);
+  color: var(--ink);
+}
+
+.help-bubble-text {
+  margin: 0;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.help-input-row {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+  border-block-start: 1px solid var(--border-strong);
+  background: var(--paper);
+  align-items: stretch;
+}
