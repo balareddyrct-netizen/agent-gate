@@ -64,6 +64,8 @@ def _public_user(user: UserRecord) -> UserPublic:
 class AccountStore:
     """Atomic file-backed store for user accounts, sessions, workspaces, and environments."""
 
+    backend_name = "local_json"
+
     def __init__(self, accounts_dir: Path) -> None:
         self.accounts_dir = accounts_dir
         self.state_file = accounts_dir / "state.json"
@@ -222,59 +224,6 @@ class AccountStore:
         synthetic_email = clean_email or f"{re.sub(r'[^0-9]+', '', clean_phone)}@phone.local"
         display_name = (name or "").strip() or (
             clean_email.split("@")[0] if clean_email else clean_phone
-        )
-
-        with self._lock:
-            user: UserRecord | None = None
-            if clean_email:
-                user = next((u for u in self._users.values() if u.email == clean_email), None)
-            if user is None and clean_phone:
-                user = next((u for u in self._users.values() if u.phone == clean_phone), None)
-            if user is None:
-                salt_hex = secrets.token_hex(16)
-                user = UserRecord(
-                    id=f"usr-{uuid.uuid4().hex[:8]}",
-                    email=synthetic_email,
-                    name=display_name,
-                    phone=clean_phone or None,
-                    auth_provider=provider,
-                    role="owner",
-                    password_hash=_hash_password(secrets.token_urlsafe(24), salt_hex),
-                    salt=salt_hex,
-                    created_at=_now_iso(),
-                )
-                self._users[user.id] = user
-                self._create_default_workspace_and_env(user)
-            token = self._issue_session(user.id)
-            self._save()
-            workspaces = [
-                w.model_dump(mode="json")
-                for w in self._workspaces.values()
-                if user.id in w.member_ids
-            ]
-            return {
-                "token": token,
-                "user": _public_user(user).model_dump(mode="json"),
-                "workspaces": workspaces,
-            }
-
-    def login_or_create_external(
-        self,
-        *,
-        provider: str,
-        email: str | None = None,
-        phone: str | None = None,
-        name: str | None = None,
-    ) -> dict[str, Any]:
-        """Find or create a user authenticated via OTP or OAuth2 and issue a session."""
-        clean_email = (email or "").strip().lower()
-        clean_phone = (phone or "").strip()
-        if not clean_email and not clean_phone:
-            raise ConfigError("External login requires an email or phone number.")
-        synthetic_email = clean_email or f"{re.sub(r'[^0-9]+', '', clean_phone)}@phone.local"
-        display_name = (
-            (name or "").strip()
-            or (clean_email.split("@")[0] if clean_email else clean_phone)
         )
 
         with self._lock:

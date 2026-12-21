@@ -25,7 +25,7 @@ COPY examples/ ./examples/
 COPY --from=frontend-builder /app/src/agentgate/ui/static ./src/agentgate/ui/static
 
 RUN pip install --upgrade pip \
-    && pip install --no-cache-dir . \
+    && pip install --no-cache-dir ".[postgres]" \
     && chown -R agentgate:agentgate /app
 
 WORKDIR /workspace

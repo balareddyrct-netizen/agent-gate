@@ -22,12 +22,12 @@ from urllib.parse import parse_qs, urlparse
 
 from agentgate import __version__
 from agentgate.accounts import (
-    AccountStore,
     OAuthService,
     OtpManager,
     RateLimiter,
     RateLimitExceededError,
     UserPublic,
+    create_account_store,
 )
 from agentgate.builder import (
     BUILTIN_STUDIO_TOOLS,
@@ -122,7 +122,7 @@ class UIState:
             hist_path = self.workspace_root / hist_path
         self._history = RunHistoryStore(hist_path)
         self._studio = StudioStore(hist_path.parent / "studio", seed_defaults=True)
-        self._accounts = AccountStore(hist_path.parent / "accounts")
+        self._accounts = create_account_store(hist_path.parent / "accounts")
         self._rate_limiter = RateLimiter()
         self._otp = OtpManager()
         self._oauth = OAuthService()
@@ -170,7 +170,8 @@ class UIState:
         raw = self.extract_bearer(authorization_header)
         if not raw:
             return None
-        return self._accounts.authenticate_token(raw)
+        result: UserPublic | None = self._accounts.authenticate_token(raw)
+        return result
 
     def verify_bearer(self, authorization_header: str | None) -> bool:
         """Constant-time verification accepting configured auth_token OR valid user session."""
@@ -190,6 +191,7 @@ class UIState:
             "version": __version__,
             "uptime_seconds": round(time.monotonic() - self._started_at, 2),
             "auth_required": bool(self.auth_token),
+            "storage": str(getattr(self._accounts, "backend_name", "local_json")),
         }
 
     def get_readiness(self) -> dict[str, Any]:
@@ -531,9 +533,7 @@ def _make_handler(
             if self.headers.get("X-Forwarded-Proto", "").lower() == "https":
                 self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
             if self.headers.get("X-Forwarded-Proto", "").lower() == "https":
-                self.send_header(
-                    "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
-                )
+                self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
             if is_html:
                 self.send_header(
                     "Content-Security-Policy",
