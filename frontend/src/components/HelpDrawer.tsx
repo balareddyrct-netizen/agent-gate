@@ -26,13 +26,11 @@ export function HelpDrawer({ open, onClose }: HelpDrawerProps) {
     {
       role: "assistant",
       content:
-        "Hi! Ask me anything about AgentGate Studio — explain failing assertions, generate scenario YAML, connect multi-agent workflows, create plugins, or configure OpenRouter/Neon.",
-      meta: "builtin",
+        "Hi! Ask me anything about AgentGate Studio — explain failing assertions, generate scenario YAML, connect multi-agent workflows, create plugins, or configure your workspace.",
     },
   ]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const [modeLabel, setModeLabel] = useState("BUILT-IN");
 
   if (!open) return null;
 
@@ -48,15 +46,11 @@ export function HelpDrawer({ open, onClose }: HelpDrawerProps) {
         clean,
         nextHistory.slice(-8).map((m) => ({ role: m.role, content: m.content }))
       );
-      setModeLabel(res.mode.toUpperCase());
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
           content: res.reply,
-          meta: res.fallback_reason
-            ? `${res.mode} · ${res.model} (fallback: ${res.fallback_reason})`
-            : `${res.mode} · ${res.model}`,
         },
       ]);
     } catch (err: unknown) {
@@ -93,7 +87,7 @@ export function HelpDrawer({ open, onClose }: HelpDrawerProps) {
             <div>
               <strong style={{ display: "block", fontSize: 14 }}>Ask AgentGate AI</strong>
               <span className="mono muted" style={{ fontSize: 10 }}>
-                MODE: {modeLabel}
+                ONLINE
               </span>
             </div>
           </div>
