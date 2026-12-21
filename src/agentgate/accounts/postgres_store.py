@@ -701,32 +701,3 @@ class PostgresAccountStore:
         conn = self._connect()
         with conn.cursor() as cur:
             cur.execute("DELETE FROM ag_custom_scenarios WHERE id = %s", (scenario_id,))
-
-    def list_custom_scenarios(self, workspace_id: str = "global") -> list[dict[str, Any]]:
-        conn = self._connect()
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT payload FROM ag_custom_scenarios WHERE workspace_id = %s "
-                "ORDER BY updated_at",
-                (workspace_id,),
-            )
-            return [json.loads(str(r[0])) for r in cur.fetchall()]
-
-    def save_custom_scenario(
-        self, record: dict[str, Any], workspace_id: str = "global"
-    ) -> None:
-        scenario_id = str(record["id"])
-        conn = self._connect()
-        with conn.cursor() as cur:
-            cur.execute(
-                "INSERT INTO ag_custom_scenarios (id, workspace_id, payload, updated_at) "
-                "VALUES (%s, %s, %s, %s) "
-                "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, "
-                "updated_at = EXCLUDED.updated_at",
-                (scenario_id, workspace_id, json.dumps(record), _now_iso()),
-            )
-
-    def delete_custom_scenario(self, scenario_id: str) -> None:
-        conn = self._connect()
-        with conn.cursor() as cur:
-            cur.execute("DELETE FROM ag_custom_scenarios WHERE id = %s", (scenario_id,))

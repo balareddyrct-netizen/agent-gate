@@ -1187,43 +1187,6 @@ def _make_handler(
                     )
                     self._send_json(200, gen_res)
                     return
-                if path == "/api/scenarios/custom":
-                    saved_sc = state._custom_scenarios.save_scenario(payload)
-                    if getattr(state._accounts, "backend_name", "") == "postgres":
-                        with contextlib.suppress(Exception):
-                            state._accounts.save_custom_scenario(saved_sc)
-                    self._send_json(200, saved_sc)
-                    return
-                if path == "/api/scenarios/validate":
-                    _, sc_dict, norm_yaml = validate_scenario_yaml(
-                        str(payload.get("yaml_content") or "")
-                    )
-                    self._send_json(
-                        200, {"valid": True, "scenario": sc_dict, "yaml_content": norm_yaml}
-                    )
-                    return
-                if path == "/api/scenarios/generate":
-                    from agentgate.ui.scenario_generator import generate_scenario_from_text
-
-                    state._rate_limiter.check(
-                        f"scgen:{client_ip}", max_requests=20, window_seconds=60.0
-                    )
-                    gen_res = generate_scenario_from_text(
-                        str(payload.get("description") or ""),
-                        target_type=str(payload.get("target_type") or "python"),
-                        entrypoint=str(
-                            payload.get("entrypoint")
-                            or "examples.support_agent.agent:handle_message"
-                        ),
-                        sample_prompt=(
-                            str(payload["sample_prompt"])
-                            if payload.get("sample_prompt")
-                            else None
-                        ),
-                        use_ai=bool(payload.get("use_ai", True)),
-                    )
-                    self._send_json(200, gen_res)
-                    return
                 if path == "/api/studio/agents":
                     saved_agent = state._studio.save_agent(payload)
                     agent_dict = saved_agent.model_dump(mode="json")
@@ -1288,14 +1251,6 @@ def _make_handler(
                     if not self._require_workspace_member(clean_ws):
                         return
                     deleted = state._accounts.delete_environment(clean_ws, env_id.strip("/"))
-                    self._send_json(200 if deleted else 404, {"deleted": deleted})
-                    return
-                if path.startswith("/api/workspaces/"):
-                    ws_id = path.removeprefix("/api/workspaces/").strip("/")
-                    user = state.resolve_user(self.headers.get("Authorization"))
-                    deleted = state._accounts.delete_workspace(
-                        ws_id, user_id=user.id if user is not None else None
-                    )
                     self._send_json(200 if deleted else 404, {"deleted": deleted})
                     return
                 if path.startswith("/api/workspaces/"):
