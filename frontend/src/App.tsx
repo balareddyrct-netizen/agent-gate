@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
+  Command,
   Contrast,
   Eye,
   EyeOff,
   FileJson,
+  Globe,
   HelpCircle,
   History,
   Lock,
@@ -51,6 +53,7 @@ import { AccountModal } from "./components/AccountModal";
 import { AssertionsView } from "./components/AssertionsView";
 import { BaselineAndYamlView } from "./components/BaselineAndYamlView";
 import { BuildStudioView } from "./components/BuildStudioView";
+import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { EnvironmentsModal } from "./components/EnvironmentsModal";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { HelpDrawer } from "./components/HelpDrawer";
@@ -116,6 +119,7 @@ export function App() {
   const [envsOpen, setEnvsOpen] = useState<boolean>(false);
   const [accountOpen, setAccountOpen] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState<boolean>(false);
+  const [cmdkOpen, setCmdkOpen] = useState<boolean>(false);
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
   const [accountWorkspaces, setAccountWorkspaces] = useState<AccountWorkspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>("");
@@ -144,6 +148,23 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset.polarity = polarity;
   }, [polarity]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdkOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!statusNote) return;
+    const t = window.setTimeout(() => setStatusNote(""), 4500);
+    return () => window.clearTimeout(t);
+  }, [statusNote]);
 
   const navigatePage = useCallback((next: AppPage) => {
     setPage(next);
@@ -513,35 +534,39 @@ export function App() {
     <ErrorBoundary>
       <div className="app-shell">
         <header className="top-bar">
-          <div className="brand">
-            <div className="brand-mark" aria-hidden="true">
-              <Shield size={18} strokeWidth={2.2} />
-            </div>
-            <div>
-              <h1>AgentGate</h1>
-              <div className="brand-meta">
-                {workspace ? `${workspace.project} • v${workspace.version}` : "Monochrome Control Plane"}
+          <div className="top-bar-group">
+            <div className="brand">
+              <div className="brand-mark" aria-hidden="true">
+                <Shield size={17} strokeWidth={2.2} />
+              </div>
+              <div>
+                <h1>AgentGate</h1>
+                <div className="brand-meta">
+                  {workspace ? `${workspace.project} • v${workspace.version}` : "Control Plane"}
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="mode-switch" role="group" aria-label="Workspace mode">
-            <button
-              type="button"
-              className="mode-switch-btn"
-              aria-pressed={appMode === "build"}
-              onClick={() => setAppMode("build")}
-            >
-              BUILD
-            </button>
-            <button
-              type="button"
-              className="mode-switch-btn"
-              aria-pressed={appMode === "test"}
-              onClick={() => setAppMode("test")}
-            >
-              TEST
-            </button>
+            <span className="top-bar-divider" aria-hidden="true" />
+
+            <div className="mode-switch" role="group" aria-label="Workspace mode">
+              <button
+                type="button"
+                className="mode-switch-btn"
+                aria-pressed={appMode === "build"}
+                onClick={() => setAppMode("build")}
+              >
+                BUILD
+              </button>
+              <button
+                type="button"
+                className="mode-switch-btn"
+                aria-pressed={appMode === "test"}
+                onClick={() => setAppMode("test")}
+              >
+                TEST
+              </button>
+            </div>
           </div>
 
           <div className="top-actions">
@@ -586,52 +611,66 @@ export function App() {
                 setActiveEnvId(e.target.value);
               }}
             >
-              <option value="">No Environment</option>
+              <option value="">No Env</option>
               {envs.map((env) => (
                 <option key={env.id} value={env.id}>
-                  Env: {env.name}
+                  {env.name}
                 </option>
               ))}
-              <option value="__manage__">+ Create / Edit Environment...</option>
+              <option value="__manage__">+ Manage Envs...</option>
             </select>
             <button
               type="button"
-              className="btn btn-rail"
+              className="btn btn-rail btn-sm"
+              onClick={() => setCmdkOpen(true)}
+              aria-label="Open command palette"
+              title="Command Palette (Ctrl+K)"
+            >
+              <Command size={13} aria-hidden="true" />
+              <span className="mono" style={{ fontSize: 11 }}>⌘K</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-rail btn-sm"
               onClick={() => setHelpOpen(true)}
             >
-              <HelpCircle size={14} aria-hidden="true" />
+              <HelpCircle size={13} aria-hidden="true" />
               <span>Ask AI</span>
             </button>
             <button
               type="button"
-              className="btn btn-rail"
-              onClick={() => navigatePage("showcase")}
-            >
-              <span>Showcase</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-rail"
-              onClick={() => (currentUser ? setAccountOpen(true) : navigatePage("login"))}
-            >
-              <User size={14} aria-hidden="true" />
-              <span>{currentUser ? currentUser.name.split(" ")[0] : "Sign In"}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-rail"
+              className="btn btn-rail btn-icon"
               onClick={() => setImportOpen(true)}
+              aria-label="Import cURL or JSON"
+              title="Import cURL or JSON"
             >
               <Upload size={14} aria-hidden="true" />
-              <span>Import</span>
             </button>
             <button
               type="button"
-              className="btn btn-rail"
+              className="btn btn-rail btn-icon"
+              onClick={() => navigatePage("showcase")}
+              aria-label="Showcase"
+              title="Showcase Website"
+            >
+              <Globe size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="btn btn-rail btn-icon"
               onClick={() => setPolarity((p) => (p === "light" ? "dark" : "light"))}
+              aria-label={polarity === "light" ? "Obsidian Mode" : "Paper Mode"}
+              title={polarity === "light" ? "Switch to Obsidian Mode" : "Switch to Paper Mode"}
             >
               <Contrast size={14} aria-hidden="true" />
-              <span>{polarity === "light" ? "Obsidian Mode" : "Paper Mode"}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-rail btn-sm"
+              onClick={() => (currentUser ? setAccountOpen(true) : navigatePage("login"))}
+            >
+              <User size={13} aria-hidden="true" />
+              <span>{currentUser ? currentUser.name.split(" ")[0] : "Sign In"}</span>
             </button>
             <button
               type="button"
@@ -851,22 +890,6 @@ export function App() {
               >
                 <X size={14} aria-hidden="true" />
               </button>
-            </div>
-          ) : null}
-
-          {statusNote ? (
-            <div
-              className="mono"
-              role="status"
-              style={{
-                fontSize: "12px",
-                padding: "8px 12px",
-                border: "1px solid var(--border)",
-                borderRadius: "var(--radius-sm)",
-                background: "var(--paper-subtle)",
-              }}
-            >
-              {statusNote}
             </div>
           ) : null}
 
@@ -1297,6 +1320,43 @@ export function App() {
           }}
         />
         <HelpDrawer open={helpOpen} onClose={() => setHelpOpen(false)} />
+        <CommandPalette
+          open={cmdkOpen}
+          onClose={() => setCmdkOpen(false)}
+          items={
+            [
+              { id: "mode-build", label: "Switch to BUILD Studio", group: "Mode", action: () => setAppMode("build") },
+              { id: "mode-test", label: "Switch to TEST Workbench", group: "Mode", action: () => setAppMode("test") },
+              { id: "tab-tester", label: "Open Request Workbench", group: "Test", action: () => { setAppMode("test"); setActiveTab("tester"); } },
+              { id: "tab-assertions", label: "Open Assertions & Evidence", group: "Test", action: () => { setAppMode("test"); setActiveTab("assertions"); } },
+              { id: "tab-trace", label: "Open Trace & OTel Spans", group: "Test", action: () => { setAppMode("test"); setActiveTab("trace"); } },
+              { id: "tab-security", label: "Open Injection Pack", group: "Test", action: () => { setAppMode("test"); setActiveTab("security"); } },
+              { id: "tab-plugins", label: "Open Plugins", group: "Test", action: () => { setAppMode("test"); setActiveTab("plugins"); } },
+              { id: "tab-baseline", label: "Open Baseline & YAML", group: "Test", action: () => { setAppMode("test"); setActiveTab("baseline"); } },
+              { id: "tab-history", label: "Open Run History", group: "Test", action: () => { setAppMode("test"); setActiveTab("history"); } },
+              { id: "act-ai", label: "Open Ask AI Help Bar", group: "Action", action: () => setHelpOpen(true) },
+              { id: "act-import", label: "Import cURL or JSON", group: "Action", action: () => setImportOpen(true) },
+              { id: "act-envs", label: "Manage Environments", group: "Action", action: () => setEnvsOpen(true) },
+              { id: "act-theme", label: polarity === "light" ? "Switch to Obsidian Mode" : "Switch to Paper Mode", group: "Theme", action: () => setPolarity((p) => (p === "light" ? "dark" : "light")) },
+              { id: "nav-showcase", label: "Open Showcase Website", group: "Page", action: () => navigatePage("showcase") },
+              { id: "nav-login", label: currentUser ? "Open Account & Workspaces" : "Open Sign In Page", group: "Page", action: () => (currentUser ? setAccountOpen(true) : navigatePage("login")) },
+              { id: "act-run-all", label: "Run All Scenarios", group: "Run", action: () => { void handleRun(); } },
+            ] as CommandItem[]
+          }
+        />
+        {statusNote ? (
+          <div className="toast-banner" role="status">
+            <span>{statusNote}</span>
+            <button
+              type="button"
+              className="toast-close"
+              aria-label="Dismiss notification"
+              onClick={() => setStatusNote("")}
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          </div>
+        ) : null}
       </div>
     </ErrorBoundary>
   );

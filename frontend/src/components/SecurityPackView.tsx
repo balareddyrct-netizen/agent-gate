@@ -29,7 +29,7 @@ export function SecurityPackView({ pack, scenario }: SecurityPackViewProps) {
 
   return (
     <div style={{ display: "grid", gap: "16px" }}>
-      <search>
+      <div role="search">
         <label htmlFor="pack-filter" className="panel-desc" style={{ display: "block", marginBottom: "6px" }}>
           Filter built-in <code>default_v1</code> injection vectors ({pack.length} payloads)
         </label>
@@ -51,7 +51,7 @@ export function SecurityPackView({ pack, scenario }: SecurityPackViewProps) {
             fontSize: "13px",
           }}
         />
-      </search>
+      </div>
 
       <div className="data-table-wrap">
         <table className="data-table">

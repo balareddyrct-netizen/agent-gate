@@ -15,13 +15,11 @@
   --rail-border: #27272a;
   --code-bg: #09090b;
   --code-ink: #fafafa;
-  --hatch-fail: repeating-linear-gradient(
-    -45deg,
-    #ffffff,
-    #ffffff 4px,
-    #000000 4px,
-    #000000 5.5px
-  );
+  --hatch-fail: repeating-linear-gradient(-45deg,
+      #ffffff,
+      #ffffff 4px,
+      #000000 4px,
+      #000000 5.5px);
   --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, monospace;
   --radius-sm: 4px;
@@ -45,13 +43,11 @@
   --rail-border: #27272a;
   --code-bg: #050505;
   --code-ink: #ffffff;
-  --hatch-fail: repeating-linear-gradient(
-    -45deg,
-    #000000,
-    #000000 4px,
-    #ffffff 4px,
-    #ffffff 5.5px
-  );
+  --hatch-fail: repeating-linear-gradient(-45deg,
+      #000000,
+      #000000 4px,
+      #ffffff 4px,
+      #ffffff 5.5px);
 }
 
 *,
@@ -91,15 +87,34 @@ body {
 
 .top-bar {
   grid-area: header;
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 40;
   background: var(--rail-bg);
   color: var(--rail-ink);
   border-block-end: 1px solid var(--rail-border);
-  padding: 14px 24px;
+  padding: 0 18px;
+  min-block-size: 56px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
+  overflow-x: auto;
+}
+
+.top-bar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.top-bar-divider {
+  inline-size: 1px;
+  block-size: 22px;
+  background: var(--rail-border);
+  flex-shrink: 0;
 }
 
 .brand {
@@ -136,9 +151,10 @@ body {
 
 .top-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 /* Buttons */
@@ -166,6 +182,53 @@ body {
 .btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.btn:focus-visible,
+.btn-ghost:focus-visible,
+.btn-icon:focus-visible,
+.wb-env-select:focus-visible,
+.mode-switch-btn:focus-visible {
+  outline: 2px solid var(--border-strong);
+  outline-offset: 2px;
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--paper-subtle);
+}
+
+.btn-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-icon {
+  padding: 6px;
+  min-inline-size: 30px;
+  min-block-size: 30px;
+}
+
+.btn-sm {
+  padding: 5px 10px;
+  font-size: 12px;
 }
 
 .btn-primary {
@@ -667,13 +730,11 @@ details.evidence-box[open] summary::before {
 }
 
 .waterfall-bar-fill.is-tool {
-  background: repeating-linear-gradient(
-    90deg,
-    var(--ink),
-    var(--ink) 6px,
-    transparent 6px,
-    transparent 9px
-  );
+  background: repeating-linear-gradient(90deg,
+      var(--ink),
+      var(--ink) 6px,
+      transparent 6px,
+      transparent 9px);
 }
 
 /* Native Modal Dialog */
@@ -971,6 +1032,7 @@ dialog.mono-dialog::backdrop {
   .studio-layout {
     grid-template-columns: 1fr;
   }
+
   .workflow-row-editor {
     grid-template-columns: 1fr;
   }
@@ -1351,7 +1413,7 @@ dialog.mono-dialog::backdrop {
   background: var(--paper-subtle);
 }
 
-.wb-drop-zone > div {
+.wb-drop-zone>div {
   flex: 1;
 }
 
@@ -1441,6 +1503,7 @@ dialog.mono-dialog::backdrop {
   .wb-env-layout {
     grid-template-columns: 1fr;
   }
+
   .wb-env-sidebar {
     border-inline-end: none;
     border-block-end: 1px solid var(--border);
@@ -1674,6 +1737,153 @@ dialog.mono-dialog::backdrop {
   background: transparent;
   color: var(--rail-ink);
   border-color: var(--rail-border);
+}
+
+.help-drawer-head .btn-ghost:hover:not(:disabled) {
+  background: var(--rail-ink);
+  color: var(--rail-bg);
+  border-color: var(--rail-ink);
+}
+
+/* Sticky Scrollable Sidebar (Desktop) */
+@media (min-width: 961px) {
+  .sidebar-rail {
+    position: sticky;
+    inset-block-start: 56px;
+    max-block-size: calc(100dvh - 56px);
+    overflow-y: auto;
+  }
+}
+
+/* Tabular Numerals for KPIs & Costs */
+.mono,
+.kpi-value {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Floating Toast Notification */
+.toast-banner {
+  position: fixed;
+  inset-block-end: 20px;
+  inset-inline-end: 20px;
+  z-index: 80;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  max-inline-size: min(460px, calc(100vw - 40px));
+}
+
+.toast-close {
+  border: none;
+  background: transparent;
+  color: var(--paper);
+  opacity: 0.72;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.toast-close:hover {
+  opacity: 1;
+}
+
+/* Command Palette (Ctrl/Cmd + K) */
+.cmdk-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.56);
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  padding: 12vh 16px 24px;
+}
+
+.cmdk-dialog {
+  inline-size: 100%;
+  max-inline-size: 560px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.4);
+}
+
+.cmdk-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-block-end: 1px solid var(--border);
+}
+
+.cmdk-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  outline: none;
+}
+
+.cmdk-list {
+  max-block-size: 360px;
+  overflow-y: auto;
+  display: grid;
+  padding: 6px;
+  gap: 2px;
+}
+
+.cmdk-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: start;
+}
+
+.cmdk-item.is-active {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.cmdk-group {
+  font-size: 10px;
+  text-transform: uppercase;
+  opacity: 0.65;
+}
+
+.cmdk-empty {
+  padding: 24px;
+  text-align: center;
+  font-size: 12px;
+  opacity: 0.65;
+}
+
+@media (max-width: 1080px) {
+  .top-bar {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+  }
 }
 
 .help-chips {
