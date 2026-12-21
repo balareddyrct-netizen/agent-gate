@@ -38,9 +38,16 @@ export function setStoredAuthToken(token: string): void {
 
 function withAuthHeaders(headers?: HeadersInit): Headers {
   const merged = new Headers(headers);
-  const token = getStoredAuthToken();
-  if (token) {
-    merged.set("Authorization", `Bearer ${token}`);
+  const rawToken = getStoredAuthToken().trim();
+  if (rawToken) {
+    // Reject non-ISO-8859-1 characters (e.g. accidentally pasted bullet dots •••).
+    if (!/^[\x21-\x7E]+$/.test(rawToken)) {
+      setStoredAuthToken("");
+      throw new AuthRequiredError(
+        "Stored token contained invalid characters (e.g. masked dots). Please paste the real token or sign in."
+      );
+    }
+    merged.set("Authorization", `Bearer ${rawToken}`);
   }
   return merged;
 }

@@ -646,7 +646,7 @@ export function App() {
               title="Command Palette (Ctrl+K)"
             >
               <Command size={13} aria-hidden="true" />
-              <span className="mono" style={{ fontSize: 11 }}>⌘K</span>
+              <span className="mono" style={{ fontSize: 11 }}>K</span>
             </button>
             <button
               type="button"
@@ -693,12 +693,12 @@ export function App() {
             </button>
             <button
               type="button"
-              className="btn btn-rail-primary"
+              className="btn btn-rail-primary btn-sm"
               disabled={isRunning || !workspace?.scenarios.length}
               onClick={() => handleRun()}
             >
-              <Play size={14} aria-hidden="true" />
-              <span>{isRunning ? "Running Gates..." : "Run All Scenarios"}</span>
+              <Play size={13} aria-hidden="true" />
+              <span>{isRunning ? "Running..." : "Run All"}</span>
             </button>
           </div>
         </header>

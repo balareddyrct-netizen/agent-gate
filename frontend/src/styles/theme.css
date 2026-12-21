@@ -103,13 +103,13 @@ body {
   background: var(--rail-bg);
   color: var(--rail-ink);
   border-block-end: 1px solid var(--rail-border);
-  padding: 0 18px;
+  padding: 0 14px;
   min-block-size: 56px;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   overflow-x: auto;
 }
 
@@ -531,17 +531,17 @@ summary:focus-visible {
 .tab-btn {
   position: relative;
   flex: none;
-  padding: 10px 16px;
+  padding: 9px 11px;
   background: transparent;
   border: none;
   color: var(--ink-muted);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
 }
 
 .tab-btn:hover {
