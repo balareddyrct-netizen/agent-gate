@@ -28,6 +28,7 @@ import {
   createWorkspace,
   deleteCustomScenario,
   deleteStudioAgent,
+  deleteStudioModel,
   deleteStudioWorkflow,
   deleteWorkspace,
   deleteWorkspaceEnv,
@@ -48,9 +49,11 @@ import {
   saveBaselineFromReport,
   saveCustomScenario,
   saveStudioAgent,
+  saveStudioModel,
   saveStudioWorkflow,
   saveWorkspaceEnv,
   setStoredAuthToken,
+  testStudioModel,
   type AccountUser,
   type AccountWorkspace,
   type AdhocTestPayload,
@@ -94,6 +97,7 @@ import type {
   CacheMode,
   CustomScenarioRecord,
   HistoryEntry,
+  ModelConnection,
   ScenarioReport,
   SuiteReport,
   WorkflowDefinition,
@@ -120,6 +124,7 @@ export function App() {
   const [appMode, setAppMode] = useState<AppMode>("test");
   const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [report, setReport] = useState<SuiteReport | null>(null);
+  const [studioModels, setStudioModels] = useState<ModelConnection[]>([]);
   const [studioAgents, setStudioAgents] = useState<AgentDefinition[]>([]);
   const [studioWorkflows, setStudioWorkflows] = useState<WorkflowDefinition[]>([]);
   const [preselectedTarget, setPreselectedTarget] = useState<PreselectedTarget | null>(null);
@@ -227,6 +232,7 @@ export function App() {
       setAuthNeeded(false);
       setWorkspace(snap);
       setHistoryEntries(snap.history ?? []);
+      setStudioModels(snap.studio_models ?? []);
       setStudioAgents(snap.studio_agents ?? []);
       setStudioWorkflows(snap.studio_workflows ?? []);
       if (snap.latest_report) {
@@ -395,6 +401,27 @@ export function App() {
     } finally {
       setLoadingRunId(null);
     }
+  };
+
+  const handleSaveStudioModel = async (model: Partial<ModelConnection>) => {
+    setErrorMsg("");
+    const saved = await saveStudioModel(model);
+    setStudioModels((prev) => {
+      const idx = prev.findIndex((m) => m.id === saved.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = saved;
+        return next;
+      }
+      return [...prev, saved];
+    });
+    return saved;
+  };
+
+  const handleDeleteStudioModel = async (modelId: string) => {
+    setErrorMsg("");
+    await deleteStudioModel(modelId);
+    setStudioModels((prev) => prev.filter((m) => m.id !== modelId));
   };
 
   const handleSaveStudioAgent = async (agent: Partial<AgentDefinition>) => {
@@ -1021,8 +1048,12 @@ export function App() {
           {appMode === "build" ? (
             <BuildStudioView
               tools={workspace?.studio_tools ?? []}
+              models={studioModels}
               agents={studioAgents}
               workflows={studioWorkflows}
+              onSaveModel={handleSaveStudioModel}
+              onDeleteModel={handleDeleteStudioModel}
+              onTestModel={testStudioModel}
               onSaveAgent={handleSaveStudioAgent}
               onDeleteAgent={handleDeleteStudioAgent}
               onSaveWorkflow={handleSaveStudioWorkflow}

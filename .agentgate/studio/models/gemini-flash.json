@@ -1,0 +1,13 @@
+{
+  "id": "gemini-flash",
+  "name": "Google Gemini Flash",
+  "provider": "gemini",
+  "model_id": "gemini-2.5-flash",
+  "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "api_key_env": "GEMINI_API_KEY",
+  "temperature": 0.2,
+  "max_tokens": 1024,
+  "description": "Gemini via OpenAI-compatible endpoint.",
+  "created_at": "2026-12-24T09:21:20.541069+00:00",
+  "updated_at": "2026-12-24T09:21:20.541069+00:00"
+}

@@ -141,9 +141,11 @@ class UIState:
         self._rate_limiter = RateLimiter()
         self._otp = OtpManager()
         self._oauth = OAuthService()
-        # Hydrate Studio agents/workflows & custom scenarios from Postgres when active.
+        # Hydrate Studio models/agents/workflows & custom scenarios from Postgres when active.
         if getattr(self._accounts, "backend_name", "") == "postgres":
             with contextlib.suppress(Exception):
+                for raw_mod in self._accounts.list_studio_models():
+                    self._studio.save_model(raw_mod)
                 for raw_ag in self._accounts.list_studio_agents():
                     self._studio.save_agent(raw_ag)
                 for raw_wf in self._accounts.list_studio_workflows():
@@ -333,6 +335,7 @@ class UIState:
             "history": history_entries,
             "plugins": AssertionRegistry.default().list_plugins(),
             "studio_tools": list(BUILTIN_STUDIO_TOOLS),
+            "studio_models": self._studio.list_models_with_status(),
             "studio_agents": [a.model_dump(mode="json") for a in self._studio.list_agents()],
             "studio_workflows": [w.model_dump(mode="json") for w in self._studio.list_workflows()],
             "custom_scenarios": custom_records,
@@ -396,7 +399,7 @@ class UIState:
         ep = sc.target.entrypoint
         if ep.startswith(STUDIO_AGENT_PREFIX):
             agent_def = self._studio.get_agent(ep.removeprefix(STUDIO_AGENT_PREFIX))
-            return StudioAgentAdapter(agent_def)
+            return StudioAgentAdapter(agent_def, store=self._studio)
         if ep.startswith(STUDIO_WORKFLOW_PREFIX):
             wf_def = self._studio.get_workflow(ep.removeprefix(STUDIO_WORKFLOW_PREFIX))
             return StudioWorkflowAdapter(wf_def, self._studio)
@@ -911,6 +914,12 @@ def _make_handler(
                             200, {"scenarios": state._custom_scenarios.list_scenarios()}
                         )
                         return
+                    if path == "/api/studio/models":
+                        self._send_json(200, {"models": state._studio.list_models_with_status()})
+                        return
+                    if path == "/api/studio/topology":
+                        self._send_json(200, state._studio.get_topology_summary())
+                        return
                     if path == "/api/studio/agents":
                         self._send_json(
                             200,
@@ -1224,6 +1233,38 @@ def _make_handler(
                     )
                     self._send_json(200, gen_res)
                     return
+                if path == "/api/studio/models":
+                    saved_mod = state._studio.save_model(payload)
+                    mod_dict = saved_mod.model_dump(mode="json")
+                    mod_dict["status"] = state._studio.connection_status(saved_mod)
+                    if getattr(state._accounts, "backend_name", "") == "postgres":
+                        with contextlib.suppress(Exception):
+                            state._accounts.save_studio_model(saved_mod.model_dump(mode="json"))
+                    self._send_json(200, mod_dict)
+                    return
+                if path.startswith("/api/studio/models/") and path.endswith("/test"):
+                    from agentgate.builder.connector import test_model_connection
+
+                    mid = path.removeprefix("/api/studio/models/").removesuffix("/test").strip("/")
+                    conn = state._studio.get_model(mid)
+                    self._send_json(200, test_model_connection(conn))
+                    return
+                if path == "/api/studio/models":
+                    saved_mod = state._studio.save_model(payload)
+                    mod_dict = saved_mod.model_dump(mode="json")
+                    mod_dict["status"] = state._studio.connection_status(saved_mod)
+                    if getattr(state._accounts, "backend_name", "") == "postgres":
+                        with contextlib.suppress(Exception):
+                            state._accounts.save_studio_model(saved_mod.model_dump(mode="json"))
+                    self._send_json(200, mod_dict)
+                    return
+                if path.startswith("/api/studio/models/") and path.endswith("/test"):
+                    from agentgate.builder.connector import test_model_connection
+
+                    mid = path.removeprefix("/api/studio/models/").removesuffix("/test").strip("/")
+                    conn = state._studio.get_model(mid)
+                    self._send_json(200, test_model_connection(conn))
+                    return
                 if path == "/api/studio/agents":
                     saved_agent = state._studio.save_agent(payload)
                     agent_dict = saved_agent.model_dump(mode="json")
@@ -1386,6 +1427,14 @@ def _make_handler(
                     if deleted and getattr(state._accounts, "backend_name", "") == "postgres":
                         with contextlib.suppress(Exception):
                             state._accounts.delete_custom_scenario(sc_id)
+                    self._send_json(200 if deleted else 404, {"deleted": deleted})
+                    return
+                if path.startswith("/api/studio/models/"):
+                    mid = path.removeprefix("/api/studio/models/").strip("/")
+                    deleted = state._studio.delete_model(mid)
+                    if deleted and getattr(state._accounts, "backend_name", "") == "postgres":
+                        with contextlib.suppress(Exception):
+                            state._accounts.delete_studio_model(mid)
                     self._send_json(200 if deleted else 404, {"deleted": deleted})
                     return
                 if path.startswith("/api/studio/agents/"):

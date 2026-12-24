@@ -199,8 +199,33 @@ export interface HistoryEntry {
   total_cost_usd: number;
 }
 
-export type AgentProvider = "mock" | "openrouter" | "openai";
+export type AgentProvider =
+  | "mock"
+  | "openrouter"
+  | "openai"
+  | "anthropic"
+  | "gemini"
+  | "ollama"
+  | "custom";
+export type ModelProvider = AgentProvider;
+export type OrchestrationMode = "graph" | "sequential" | "supervisor" | "parallel";
 export type WorkflowNodeKind = "agent" | "tool" | "condition" | "output";
+
+export interface ModelConnection {
+  id: string;
+  name: string;
+  provider: ModelProvider;
+  model_id: string;
+  base_url: string;
+  api_key_env: string;
+  temperature: number;
+  max_tokens: number;
+  description: string;
+  status?: "connected" | "mock" | "local" | "missing_key";
+  connected_agents_count?: number;
+  created_at?: string;
+  updated_at?: string;
+}
 
 export interface AgentDefinition {
   id: string;
@@ -209,6 +234,7 @@ export interface AgentDefinition {
   system_prompt: string;
   provider: AgentProvider;
   model: string;
+  model_connection_id?: string | null;
   temperature: number;
   tools: string[];
   guardrails: string[];
@@ -237,6 +263,8 @@ export interface WorkflowDefinition {
   id: string;
   name: string;
   description: string;
+  orchestration_mode?: OrchestrationMode;
+  supervisor_agent_id?: string | null;
   entry_node_id: string;
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
@@ -263,6 +291,7 @@ export interface WorkspaceSnapshot {
   history?: HistoryEntry[];
   plugins?: PluginInfo[];
   studio_tools?: string[];
+  studio_models?: ModelConnection[];
   studio_agents?: AgentDefinition[];
   studio_workflows?: WorkflowDefinition[];
   custom_scenarios?: CustomScenarioRecord[];

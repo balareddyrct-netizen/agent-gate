@@ -1,0 +1,13 @@
+{
+  "id": "openrouter-free",
+  "name": "OpenRouter Free Router",
+  "provider": "openrouter",
+  "model_id": "openrouter/free",
+  "base_url": "https://openrouter.ai/api/v1",
+  "api_key_env": "OPENROUTER_API_KEY",
+  "temperature": 0.2,
+  "max_tokens": 1024,
+  "description": "Auto-routes across live $0 OpenRouter models.",
+  "created_at": "2026-12-24T09:21:20.541069+00:00",
+  "updated_at": "2026-12-24T09:21:20.541069+00:00"
+}

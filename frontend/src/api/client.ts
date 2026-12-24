@@ -4,6 +4,7 @@ import type {
   CustomScenarioRecord,
   GeneratedScenarioResponse,
   HistoryEntry,
+  ModelConnection,
   SuiteReport,
   WorkflowDefinition,
   WorkspaceSnapshot,
@@ -623,4 +624,36 @@ export async function revokeApiKey(keyId: string): Promise<void> {
   await requestJson<{ deleted: boolean }>(`/api/keys/${encodeURIComponent(keyId)}`, {
     method: "DELETE",
   });
+}
+
+export interface ModelTestResult {
+  ok: boolean;
+  status: string;
+  model_id: string;
+  latency_ms: number;
+  message: string;
+}
+
+export async function saveStudioModel(
+  model: Partial<ModelConnection>
+): Promise<ModelConnection> {
+  return requestJson<ModelConnection>("/api/studio/models", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(model),
+  });
+}
+
+export async function deleteStudioModel(modelId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(
+    `/api/studio/models/${encodeURIComponent(modelId)}`,
+    { method: "DELETE" }
+  );
+}
+
+export async function testStudioModel(modelId: string): Promise<ModelTestResult> {
+  return requestJson<ModelTestResult>(
+    `/api/studio/models/${encodeURIComponent(modelId)}/test`,
+    { method: "POST" }
+  );
 }

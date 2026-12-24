@@ -1,9 +1,14 @@
 import { useState } from "react";
-import { ArrowRight, GitBranch, Plus, Save, Trash2, Wrench } from "lucide-react";
+import { ArrowRight, GitBranch, Network, Plug, Plus, Save, Trash2, Wrench } from "lucide-react";
+import type { ModelTestResult } from "../api/client";
+import { AgentModelMap } from "./AgentModelMap";
+import { ModelConnectorView } from "./ModelConnectorView";
 import { WorkflowGraph } from "./WorkflowGraph";
 import type {
   AgentDefinition,
   AgentProvider,
+  ModelConnection,
+  OrchestrationMode,
   WorkflowDefinition,
   WorkflowEdge,
   WorkflowNode,
@@ -12,8 +17,12 @@ import type {
 
 interface BuildStudioViewProps {
   tools: string[];
+  models: ModelConnection[];
   agents: AgentDefinition[];
   workflows: WorkflowDefinition[];
+  onSaveModel: (model: Partial<ModelConnection>) => Promise<ModelConnection>;
+  onDeleteModel: (modelId: string) => Promise<void>;
+  onTestModel: (modelId: string) => Promise<ModelTestResult>;
   onSaveAgent: (agent: Partial<AgentDefinition>) => Promise<AgentDefinition>;
   onDeleteAgent: (agentId: string) => Promise<void>;
   onSaveWorkflow: (wf: Partial<WorkflowDefinition>) => Promise<WorkflowDefinition>;
@@ -73,8 +82,12 @@ function emptyWorkflow(firstAgentId?: string): WorkflowDefinition {
 
 export function BuildStudioView({
   tools,
+  models,
   agents,
   workflows,
+  onSaveModel,
+  onDeleteModel,
+  onTestModel,
   onSaveAgent,
   onDeleteAgent,
   onSaveWorkflow,
@@ -82,7 +95,7 @@ export function BuildStudioView({
   onSendToTest,
 }: BuildStudioViewProps) {
   const availableTools = tools.length > 0 ? tools : DEFAULT_TOOLS;
-  const [studioTab, setStudioTab] = useState<"agents" | "workflows">("agents");
+  const [studioTab, setStudioTab] = useState<"agents" | "models" | "map" | "workflows">("agents");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -256,11 +269,31 @@ export function BuildStudioView({
             type="button"
             role="tab"
             className="tab-btn"
+            aria-selected={studioTab === "models"}
+            onClick={() => setStudioTab("models")}
+          >
+            <Plug size={14} aria-hidden="true" />
+            <span>Models ({models.length})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="tab-btn"
+            aria-selected={studioTab === "map"}
+            onClick={() => setStudioTab("map")}
+          >
+            <Network size={14} aria-hidden="true" />
+            <span>Connection Map</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="tab-btn"
             aria-selected={studioTab === "workflows"}
             onClick={() => setStudioTab("workflows")}
           >
             <GitBranch size={14} aria-hidden="true" />
-            <span>Workflows ({workflows.length})</span>
+            <span>Orchestration ({workflows.length})</span>
           </button>
         </div>
       </div>
@@ -279,6 +312,35 @@ export function BuildStudioView({
         >
           {notice}
         </div>
+      ) : null}
+
+      {studioTab === "models" ? (
+        <ModelConnectorView
+          models={models}
+          onSaveModel={onSaveModel}
+          onDeleteModel={onDeleteModel}
+          onTestModel={onTestModel}
+        />
+      ) : null}
+
+      {studioTab === "map" ? (
+        <AgentModelMap
+          agents={agents}
+          models={models}
+          workflows={workflows}
+          onMapAgentToModel={async (agent, model) => {
+            const updated = await onSaveAgent({
+              ...agent,
+              model_connection_id: model.id,
+              provider: model.provider,
+              model: model.model_id,
+            });
+            if (editingAgent.id === updated.id) {
+              setEditingAgent(updated);
+            }
+            setNotice(`Connected "${agent.name}" → "${model.name}" (${model.model_id}).`);
+          }}
+        />
       ) : null}
 
       {studioTab === "agents" ? (
@@ -376,6 +438,37 @@ export function BuildStudioView({
                 />
               </div>
               <div className="field-group">
+                <label htmlFor="ag-conn" className="field-label" style={{ color: "var(--ink)" }}>
+                  Model Connection
+                </label>
+                <select
+                  id="ag-conn"
+                  className="tester-input"
+                  value={editingAgent.model_connection_id ?? ""}
+                  onChange={(e) => {
+                    const cid = e.target.value;
+                    const found = models.find((m) => m.id === cid);
+                    if (found) {
+                      setEditingAgent((p) => ({
+                        ...p,
+                        model_connection_id: found.id,
+                        provider: found.provider,
+                        model: found.model_id,
+                      }));
+                    } else {
+                      setEditingAgent((p) => ({ ...p, model_connection_id: null }));
+                    }
+                  }}
+                >
+                  <option value="">Manual provider/model</option>
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.provider} · {m.model_id})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field-group">
                 <label htmlFor="ag-provider" className="field-label" style={{ color: "var(--ink)" }}>
                   LLM Provider
                 </label>
@@ -390,6 +483,10 @@ export function BuildStudioView({
                   <option value="mock">mock (Zero-key deterministic)</option>
                   <option value="openrouter">openrouter (OPENROUTER_API_KEY)</option>
                   <option value="openai">openai (OPENAI_API_KEY)</option>
+                  <option value="anthropic">anthropic (ANTHROPIC_API_KEY)</option>
+                  <option value="gemini">gemini (GEMINI_API_KEY)</option>
+                  <option value="ollama">ollama (local)</option>
+                  <option value="custom">custom</option>
                 </select>
               </div>
               <div className="field-group">
@@ -544,6 +641,49 @@ export function BuildStudioView({
                 />
               </div>
               <div className="field-group">
+                <label htmlFor="wf-mode" className="field-label" style={{ color: "var(--ink)" }}>
+                  Orchestration Mode
+                </label>
+                <select
+                  id="wf-mode"
+                  className="tester-input"
+                  value={editingWf.orchestration_mode ?? "graph"}
+                  onChange={(e) =>
+                    setEditingWf((p) => ({
+                      ...p,
+                      orchestration_mode: e.target.value as OrchestrationMode,
+                    }))
+                  }
+                >
+                  <option value="graph">Graph DAG (conditional routing)</option>
+                  <option value="sequential">Sequential Chain (ordered handoff)</option>
+                  <option value="supervisor">Supervisor (plan → delegate → synthesize)</option>
+                  <option value="parallel">Parallel Fan-Out (concurrent merge)</option>
+                </select>
+              </div>
+              {(editingWf.orchestration_mode ?? "graph") === "supervisor" ? (
+                <div className="field-group">
+                  <label htmlFor="wf-sup" className="field-label" style={{ color: "var(--ink)" }}>
+                    Supervisor Agent
+                  </label>
+                  <select
+                    id="wf-sup"
+                    className="tester-input"
+                    value={editingWf.supervisor_agent_id ?? ""}
+                    onChange={(e) =>
+                      setEditingWf((p) => ({ ...p, supervisor_agent_id: e.target.value || null }))
+                    }
+                  >
+                    <option value="">Select supervisor...</option>
+                    {agents.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+              <div className="field-group">
                 <label htmlFor="wf-entry" className="field-label" style={{ color: "var(--ink)" }}>
                   Entry Node
                 </label>
@@ -578,7 +718,7 @@ export function BuildStudioView({
 
             {/* Interactive SVG DAG Graph */}
             <div className="workflow-canvas" aria-label="Connected workflow diagram">
-              <WorkflowGraph workflow={editingWf} />
+              <WorkflowGraph workflow={editingWf} agents={agents} models={models} />
             </div>
 
             {/* Nodes Editor */}

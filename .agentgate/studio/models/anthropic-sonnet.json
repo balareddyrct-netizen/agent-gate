@@ -1,0 +1,13 @@
+{
+  "id": "anthropic-sonnet",
+  "name": "Anthropic Claude",
+  "provider": "anthropic",
+  "model_id": "claude-3-5-sonnet-latest",
+  "base_url": "https://api.anthropic.com/v1",
+  "api_key_env": "ANTHROPIC_API_KEY",
+  "temperature": 0.2,
+  "max_tokens": 1024,
+  "description": "Native Anthropic Messages API connection.",
+  "created_at": "2026-12-24T09:21:20.541069+00:00",
+  "updated_at": "2026-12-24T09:21:20.541069+00:00"
+}

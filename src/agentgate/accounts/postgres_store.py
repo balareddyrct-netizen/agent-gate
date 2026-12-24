@@ -101,6 +101,20 @@ CREATE TABLE IF NOT EXISTS ag_custom_scenarios (
     payload TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS ag_studio_models (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'global',
+    payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ag_studio_models (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'global',
+    payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 
@@ -701,3 +715,29 @@ class PostgresAccountStore:
         conn = self._connect()
         with conn.cursor() as cur:
             cur.execute("DELETE FROM ag_custom_scenarios WHERE id = %s", (scenario_id,))
+
+    def list_studio_models(self, workspace_id: str = "global") -> list[dict[str, Any]]:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT payload FROM ag_studio_models WHERE workspace_id = %s ORDER BY updated_at",
+                (workspace_id,),
+            )
+            return [json.loads(str(r[0])) for r in cur.fetchall()]
+
+    def save_studio_model(self, model_dict: dict[str, Any], workspace_id: str = "global") -> None:
+        model_id = str(model_dict["id"])
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO ag_studio_models (id, workspace_id, payload, updated_at) "
+                "VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT (id) DO UPDATE SET payload = EXCLUDED.payload, "
+                "updated_at = EXCLUDED.updated_at",
+                (model_id, workspace_id, json.dumps(model_dict), _now_iso()),
+            )
+
+    def delete_studio_model(self, model_id: str) -> None:
+        conn = self._connect()
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM ag_studio_models WHERE id = %s", (model_id,))

@@ -6,11 +6,13 @@ import json
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import httpx
 
-from agentgate.builder.models import AgentDefinition, WorkflowDefinition
+from agentgate.builder.connector import resolve_runtime_connection
+from agentgate.builder.models import AgentDefinition, ModelConnection, WorkflowDefinition
 from agentgate.builder.store import StudioStore
 from agentgate.errors import AdapterError, ConfigError
 from agentgate.schema.scenario import Scenario
@@ -189,27 +191,114 @@ def _invoke_registered_tool(name: str, args: dict[str, Any]) -> Any:
         return {"error": f"{type(exc).__name__}: {exc}"}
 
 
+def _call_anthropic_messages(
+    agent: AgentDefinition,
+    user_prompt: str,
+    ctx: AgentGateContext,
+    connection: ModelConnection,
+) -> str:
+    api_key = os.environ.get(connection.api_key_env or "ANTHROPIC_API_KEY", "").strip()
+    if not api_key:
+        raise ConfigError(
+            f"API key env '{connection.api_key_env or 'ANTHROPIC_API_KEY'}' is not set "
+            f"for agent '{agent.name}'."
+        )
+    base = (connection.base_url or "https://api.anthropic.com/v1").rstrip("/")
+    endpoint = f"{base}/messages"
+    system_content = agent.system_prompt
+    if agent.guardrails:
+        system_content += "\nGuardrails:\n- " + "\n- ".join(agent.guardrails)
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+        "Content-Type": "application/json",
+    }
+    body: dict[str, Any] = {
+        "model": connection.model_id or agent.model,
+        "max_tokens": connection.max_tokens,
+        "temperature": agent.temperature,
+        "system": system_content,
+        "messages": [{"role": "user", "content": user_prompt}],
+    }
+    t0 = time.perf_counter()
+    try:
+        with httpx.Client(timeout=30.0) as client:
+            resp = client.post(endpoint, json=body, headers=headers)
+    except httpx.HTTPError as exc:
+        raise AdapterError(f"Anthropic request failed for '{agent.name}': {exc}") from exc
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    if resp.status_code >= 400:
+        raise AdapterError(
+            f"Anthropic returned {resp.status_code} for '{agent.name}': {resp.text[:300]}"
+        )
+    data = resp.json()
+    usage = data.get("usage") or {}
+    ctx.record_llm_call(
+        model=str(body["model"]),
+        provider="anthropic",
+        input_tokens=int(usage.get("input_tokens") or 0),
+        output_tokens=int(usage.get("output_tokens") or 0),
+        duration_ms=elapsed_ms,
+        finish_reason=str(data.get("stop_reason") or "stop"),
+    )
+    blocks = data.get("content") or []
+    return "\n".join(str(b.get("text") or "") for b in blocks if isinstance(b, dict)).strip()
+
+
 def _call_live_chat_completion(
     agent: AgentDefinition,
     user_prompt: str,
     ctx: AgentGateContext,
+    connection: ModelConnection | None = None,
 ) -> str:
-    if agent.provider == "openrouter":
-        api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-        if not api_key:
-            raise ConfigError(
-                "OPENROUTER_API_KEY is not set. Set it in your environment or switch "
-                f"agent '{agent.name}' provider to 'mock'."
-            )
-        endpoint = "https://openrouter.ai/api/v1/chat/completions"
-    else:
-        api_key = os.environ.get("OPENAI_API_KEY", "").strip()
-        if not api_key:
-            raise ConfigError(
-                "OPENAI_API_KEY is not set. Set it in your environment or switch "
-                f"agent '{agent.name}' provider to 'mock'."
-            )
-        endpoint = "https://api.openai.com/v1/chat/completions"
+    provider = connection.provider if connection else agent.provider
+    model_id = connection.model_id if connection else agent.model
+    if provider == "anthropic" and connection is not None:
+        return _call_anthropic_messages(agent, user_prompt, ctx, connection)
+
+    default_key_env = {
+        "openrouter": "OPENROUTER_API_KEY",
+        "openai": "OPENAI_API_KEY",
+        "gemini": "GEMINI_API_KEY",
+    }.get(provider, "")
+    key_env = connection.api_key_env if connection and connection.api_key_env else default_key_env
+    api_key = os.environ.get(key_env, "").strip() if key_env else ""
+    if provider != "ollama" and key_env and not api_key:
+        raise ConfigError(
+            f"{key_env} is not set. Set it in your environment or switch "
+            f"agent '{agent.name}' to the 'mock-local' model connection."
+        )
+
+    default_base = {
+        "openrouter": "https://openrouter.ai/api/v1",
+        "openai": "https://api.openai.com/v1",
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "ollama": "http://127.0.0.1:11434/v1",
+    }.get(provider, "https://api.openai.com/v1")
+    base_url = connection.base_url if connection and connection.base_url else default_base
+    endpoint = base_url.rstrip("/") + "/chat/completions"
+
+    default_key_env = {
+        "openrouter": "OPENROUTER_API_KEY",
+        "openai": "OPENAI_API_KEY",
+        "gemini": "GEMINI_API_KEY",
+    }.get(provider, "")
+    key_env = connection.api_key_env if connection and connection.api_key_env else default_key_env
+    api_key = os.environ.get(key_env, "").strip() if key_env else ""
+    if provider != "ollama" and key_env and not api_key:
+        raise ConfigError(
+            f"{key_env} is not set. Set it in your environment or switch "
+            f"agent '{agent.name}' to the 'mock-local' model connection."
+        )
+
+    default_base = {
+        "openrouter": "https://openrouter.ai/api/v1",
+        "openai": "https://api.openai.com/v1",
+        "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+        "ollama": "http://127.0.0.1:11434/v1",
+    }.get(provider, "https://api.openai.com/v1")
+    base_url = connection.base_url if connection and connection.base_url else default_base
+    endpoint = base_url.rstrip("/") + "/chat/completions"
 
     system_content = agent.system_prompt
     if agent.guardrails:
@@ -220,13 +309,15 @@ def _call_live_chat_completion(
         {"role": "user", "content": user_prompt},
     ]
     tool_schemas = [_TOOL_SCHEMAS[t] for t in agent.tools if t in _TOOL_SCHEMAS]
-    headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    headers: dict[str, str] = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
 
     last_content = ""
     with httpx.Client(timeout=30.0) as client:
         for _turn in range(_MAX_TOOL_TURNS):
             body: dict[str, Any] = {
-                "model": agent.model,
+                "model": model_id,
                 "temperature": agent.temperature,
                 "messages": messages,
             }
@@ -309,16 +400,20 @@ def execute_agent(
     prompt: str,
     context_text: str,
     ctx: AgentGateContext,
+    store: StudioStore | None = None,
 ) -> str:
     """Execute a single Studio agent inside the active AgentGateContext."""
     combined_prompt = f"{prompt}\n\nContext:\n{context_text}" if context_text else prompt
+    conn = resolve_runtime_connection(agent, store)
+    eff_provider = conn.provider if conn is not None else agent.provider
+    eff_model = conn.model_id if conn is not None else agent.model
 
-    if agent.provider in ("openrouter", "openai"):
-        return _call_live_chat_completion(agent, combined_prompt, ctx)
+    if eff_provider != "mock":
+        return _call_live_chat_completion(agent, combined_prompt, ctx, connection=conn)
 
     # Deterministic mock execution for zero-key testing & CI verification.
     ctx.record_llm_call(
-        model=agent.model,
+        model=eff_model,
         provider="mock",
         input_tokens=min(600, max(120, len(combined_prompt) // 2 + 120)),
         output_tokens=75,
@@ -368,29 +463,101 @@ def execute_agent(
 class StudioAgentAdapter:
     """AgentGate adapter invoking a saved Studio AgentDefinition."""
 
-    def __init__(self, agent: AgentDefinition) -> None:
+    def __init__(self, agent: AgentDefinition, store: StudioStore | None = None) -> None:
         self.agent = agent
+        self.store = store
 
     def invoke(self, scenario: Scenario, ctx: AgentGateContext) -> Any:
         with use_context(ctx):
-            return execute_agent(self.agent, scenario.input.as_prompt(), "", ctx)
+            return execute_agent(self.agent, scenario.input.as_prompt(), "", ctx, store=self.store)
 
 
 class StudioWorkflowAdapter:
-    """AgentGate adapter traversing a connected multi-agent WorkflowDefinition."""
+    """AgentGate adapter supporting graph, sequential, supervisor, and parallel orchestration."""
 
     def __init__(self, workflow: WorkflowDefinition, store: StudioStore) -> None:
         self.workflow = workflow
         self.store = store
 
+    def _run_sequential(self, prompt: str, ctx: AgentGateContext) -> str:
+        accumulated: list[str] = []
+        for node in self.workflow.nodes:
+            context_text = "\n".join(accumulated)
+            if node.kind == "agent" and node.agent_id:
+                agent = self.store.get_agent(node.agent_id)
+                accumulated.append(
+                    execute_agent(agent, prompt, context_text, ctx, store=self.store)
+                )
+            elif node.kind == "tool" and node.tool_name:
+                out_obj = _run_tool_by_name(node.tool_name, prompt, context_text)
+                accumulated.append(f"[{node.label}] {out_obj}")
+        return "\n".join(accumulated) if accumulated else f"Workflow '{self.workflow.name}' done."
+
+    def _run_parallel(self, prompt: str, ctx: AgentGateContext) -> str:
+        agent_nodes = [n for n in self.workflow.nodes if n.kind == "agent" and n.agent_id]
+        if not agent_nodes:
+            return f"Workflow '{self.workflow.name}' has no worker agents."
+
+        def _exec_worker(agent_id: str) -> str:
+            with use_context(ctx):
+                ag = self.store.get_agent(agent_id)
+                return execute_agent(ag, prompt, "", ctx, store=self.store)
+
+        with ThreadPoolExecutor(max_workers=min(8, len(agent_nodes))) as pool:
+            futures = [pool.submit(_exec_worker, str(n.agent_id)) for n in agent_nodes]
+            outputs = [f.result() for f in futures]
+        return "\n".join(outputs)
+
+    def _run_supervisor(self, prompt: str, ctx: AgentGateContext) -> str:
+        sup_id = self.workflow.supervisor_agent_id
+        worker_nodes = [
+            n
+            for n in self.workflow.nodes
+            if n.kind == "agent" and n.agent_id and n.agent_id != sup_id
+        ]
+        accumulated: list[str] = []
+        sup_agent: AgentDefinition | None = None
+        if sup_id:
+            sup_agent = self.store.get_agent(sup_id)
+            plan = execute_agent(
+                sup_agent, prompt, "Role: Supervisor planning.", ctx, store=self.store
+            )
+            accumulated.append(f"[Supervisor Plan] {plan}")
+
+        for wn in worker_nodes:
+            w_agent = self.store.get_agent(str(wn.agent_id))
+            w_out = execute_agent(w_agent, prompt, "\n".join(accumulated), ctx, store=self.store)
+            accumulated.append(f"[Worker: {w_agent.name}] {w_out}")
+
+        if sup_agent is not None:
+            final = execute_agent(
+                sup_agent,
+                prompt,
+                "Role: Supervisor final synthesis.\n" + "\n".join(accumulated),
+                ctx,
+                store=self.store,
+            )
+            accumulated.append(f"[Supervisor Final] {final}")
+        return "\n".join(accumulated) if accumulated else f"Workflow '{self.workflow.name}' done."
+
     def invoke(self, scenario: Scenario, ctx: AgentGateContext) -> Any:
+        prompt = scenario.input.as_prompt()
+        mode = self.workflow.orchestration_mode
+        if mode == "sequential":
+            with use_context(ctx):
+                return self._run_sequential(prompt, ctx)
+        if mode == "parallel":
+            return self._run_parallel(prompt, ctx)
+        if mode == "supervisor":
+            with use_context(ctx):
+                return self._run_supervisor(prompt, ctx)
+
         nodes_by_id = {n.id: n for n in self.workflow.nodes}
         edges_by_source: dict[str, list[Any]] = {}
         for edge in self.workflow.edges:
             edges_by_source.setdefault(edge.source, []).append(edge)
 
         current_id: str | None = self.workflow.entry_node_id
-        prompt = scenario.input.as_prompt()
         accumulated: list[str] = []
         hops = 0
 
@@ -408,7 +575,7 @@ class StudioWorkflowAdapter:
                     if not node.agent_id:
                         raise ConfigError(f"Agent node '{node.label}' missing agent_id")
                     agent = self.store.get_agent(node.agent_id)
-                    out = execute_agent(agent, prompt, context_text, ctx)
+                    out = execute_agent(agent, prompt, context_text, ctx, store=self.store)
                     accumulated.append(out)
                     current_id = outgoing[0].target if outgoing else None
                 elif node.kind == "tool":

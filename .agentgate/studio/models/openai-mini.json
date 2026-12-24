@@ -1,0 +1,13 @@
+{
+  "id": "openai-mini",
+  "name": "OpenAI GPT-4o Mini",
+  "provider": "openai",
+  "model_id": "gpt-4o-mini",
+  "base_url": "https://api.openai.com/v1",
+  "api_key_env": "OPENAI_API_KEY",
+  "temperature": 0.2,
+  "max_tokens": 1024,
+  "description": "Fast, low-cost OpenAI production model.",
+  "created_at": "2026-12-24T09:21:20.541069+00:00",
+  "updated_at": "2026-12-24T09:21:20.541069+00:00"
+}

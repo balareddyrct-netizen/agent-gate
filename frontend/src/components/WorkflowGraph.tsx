@@ -1,8 +1,16 @@
 import { useMemo } from "react";
-import type { WorkflowDefinition, WorkflowEdge, WorkflowNode } from "../types/agentgate";
+import type {
+  AgentDefinition,
+  ModelConnection,
+  WorkflowDefinition,
+  WorkflowEdge,
+  WorkflowNode,
+} from "../types/agentgate";
 
 interface WorkflowGraphProps {
   workflow: WorkflowDefinition;
+  agents?: AgentDefinition[];
+  models?: ModelConnection[];
   activeNodeIds?: Set<string>;
 }
 
@@ -14,8 +22,8 @@ interface PositionedNode {
   y: number;
 }
 
-const NODE_W = 164;
-const NODE_H = 62;
+const NODE_W = 178;
+const NODE_H = 74;
 const GAP_X = 76;
 const GAP_Y = 36;
 const PAD = 28;
@@ -89,11 +97,27 @@ function computeDagLayout(nodes: WorkflowNode[], edges: WorkflowEdge[], entryId:
   return { positioned, width, height };
 }
 
-export function WorkflowGraph({ workflow, activeNodeIds }: WorkflowGraphProps) {
+export function WorkflowGraph({
+  workflow,
+  agents = [],
+  models = [],
+  activeNodeIds,
+}: WorkflowGraphProps) {
   const { positioned, width, height } = useMemo(
     () => computeDagLayout(workflow.nodes, workflow.edges, workflow.entry_node_id),
     [workflow.nodes, workflow.edges, workflow.entry_node_id]
   );
+
+  const modelLabelForNode = (node: WorkflowNode): string | null => {
+    if (node.kind !== "agent" || !node.agent_id) return null;
+    const ag = agents.find((a) => a.id === node.agent_id);
+    if (!ag) return null;
+    const conn = ag.model_connection_id
+      ? models.find((m) => m.id === ag.model_connection_id)
+      : models.find((m) => m.provider === ag.provider);
+    if (conn) return conn.model_id;
+    return `${ag.provider}/${ag.model}`;
+  };
 
   if (workflow.nodes.length === 0) {
     return (
@@ -104,7 +128,17 @@ export function WorkflowGraph({ workflow, activeNodeIds }: WorkflowGraphProps) {
   }
 
   return (
-    <div className="dag-wrap" aria-label="Interactive workflow DAG graph">
+    <div className="dag-wrap" aria-label="Interactive workflow DAG graph" style={{ display: "grid", gap: 6 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingInline: 4 }}>
+        <span className="badge badge-replayed mono" style={{ fontSize: 10 }}>
+          MODE: {(workflow.orchestration_mode ?? "graph").toUpperCase()}
+        </span>
+        {workflow.supervisor_agent_id && workflow.orchestration_mode === "supervisor" ? (
+          <span className="mono" style={{ fontSize: 10.5, opacity: 0.72 }}>
+            Supervisor: {agents.find((a) => a.id === workflow.supervisor_agent_id)?.name ?? workflow.supervisor_agent_id}
+          </span>
+        ) : null}
+      </div>
       <svg
         width={width}
         height={height}
@@ -214,9 +248,25 @@ export function WorkflowGraph({ workflow, activeNodeIds }: WorkflowGraphProps) {
                 {node.kind.toUpperCase()}
                 {isEntry ? " • ENTRY" : ""}
               </text>
-              <text x={12} y={42} fontSize={12.5} fontWeight={700} fill={fg}>
+              <text x={12} y={40} fontSize={12.5} fontWeight={700} fill={fg}>
                 {node.label.length > 20 ? `${node.label.slice(0, 19)}…` : node.label}
               </text>
+              {(() => {
+                const mod = modelLabelForNode(node);
+                if (!mod) return null;
+                return (
+                  <text
+                    x={12}
+                    y={58}
+                    fontSize={9.5}
+                    fontFamily="var(--font-mono)"
+                    fill={fg}
+                    opacity={0.74}
+                  >
+                    {mod.length > 24 ? `${mod.slice(0, 23)}…` : mod}
+                  </text>
+                );
+              })()}
             </g>
           );
         })}
