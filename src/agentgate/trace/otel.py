@@ -11,6 +11,8 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from opentelemetry.trace import Span, Status, StatusCode, Tracer
 
+from agentgate import __version__
+
 logger = logging.getLogger("agentgate.otel")
 
 
@@ -38,10 +40,12 @@ class OTelTraceSession:
         self._exporter = InMemorySpanExporter()
         self._provider = TracerProvider()
         self._provider.add_span_processor(SimpleSpanProcessor(self._exporter))
-        self._tracer: Tracer = self._provider.get_tracer("agentgate", "0.1.0")
+        self._tracer: Tracer = self._provider.get_tracer("agentgate", __version__)
         self._root_span: Span = self._tracer.start_span(
             "agentgate.scenario",
             attributes={
+                "gen_ai.operation.name": "invoke_agent",
+                "gen_ai.agent.name": scenario_name,
                 "agentgate.scenario.name": scenario_name,
                 "agentgate.run_index": run_index,
             },
@@ -69,6 +73,7 @@ class OTelTraceSession:
         attrs: dict[str, Any] = {
             "gen_ai.operation.name": "chat",
             "gen_ai.system": provider,
+            "gen_ai.provider.name": provider,
             "gen_ai.request.model": model,
             "gen_ai.usage.input_tokens": input_tokens,
             "gen_ai.usage.output_tokens": output_tokens,
@@ -111,6 +116,8 @@ class OTelTraceSession:
         }
         if injection_id:
             attrs["agentgate.injection_id"] = injection_id
+        if error:
+            attrs["error.type"] = error.split(":", 1)[0][:64]
 
         span = self._tracer.start_span(f"execute_tool {tool_name}", context=ctx, attributes=attrs)
         span_id = f"{span.get_span_context().span_id:016x}"
@@ -180,7 +187,7 @@ def build_otlp_payload(
                 },
                 "scopeSpans": [
                     {
-                        "scope": {"name": "agentgate", "version": "0.1.0"},
+                        "scope": {"name": "agentgate", "version": __version__},
                         "spans": otlp_spans,
                     }
                 ],

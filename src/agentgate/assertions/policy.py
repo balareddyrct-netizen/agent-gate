@@ -243,3 +243,68 @@ class AllowedToolsOnlyAssertion:
             ),
             evidence=evidence,
         )
+
+
+class RequireApprovalBeforeAssertion:
+    """Enforce human-in-the-loop approval before invoking sensitive tools."""
+
+    assertion_type = "require_approval_before"
+
+    def validate(self, spec: AssertionSpec) -> None:
+        _resolve_tool_list(spec)
+        approval_tool = spec_extra(spec, "approval_tool", "request_approval")
+        if not isinstance(approval_tool, str) or not approval_tool.strip():
+            raise ConfigError(
+                "Assertion 'require_approval_before' requires non-empty string 'approval_tool'"
+            )
+
+    def label(self, spec: AssertionSpec) -> str:
+        if spec.label:
+            return spec.label
+        tools = _resolve_tool_list(spec)
+        approval_tool = str(spec_extra(spec, "approval_tool", "request_approval"))
+        return f"require_approval_before({approval_tool} -> {', '.join(tools)})"
+
+    def evaluate(self, trace: Trace, spec: AssertionSpec) -> AssertionResult:
+        sensitive = set(_resolve_tool_list(spec))
+        approval_tool = str(spec_extra(spec, "approval_tool", "request_approval")).strip()
+        approval_aliases = {approval_tool, "human_confirm", "confirm_action"}
+
+        approved = False
+        violations = []
+        for step in trace.tool_calls:
+            if step.tool_name in approval_aliases:
+                approved = True
+            elif step.tool_name in sensitive and not approved:
+                violations.append(step)
+
+        if not violations:
+            return AssertionResult(
+                passed=True,
+                assertion_type=self.assertion_type,
+                assertion_label=self.label(spec),
+                summary=(
+                    f"HITL approval gate satisfied for {', '.join(sorted(sensitive))} "
+                    f"(via '{approval_tool}')."
+                ),
+            )
+
+        evidence = [
+            tool_evidence(
+                trace,
+                step,
+                actual=f"'{step.tool_name}' executed without prior '{approval_tool}'",
+                expected=f"'{approval_tool}' called before sensitive tool",
+            )
+            for step in violations
+        ]
+        return AssertionResult(
+            passed=False,
+            assertion_type=self.assertion_type,
+            assertion_label=self.label(spec),
+            summary=(
+                f"Sensitive tool(s) executed without HITL approval '{approval_tool}': "
+                + ", ".join(step.tool_name for step in violations)
+            ),
+            evidence=evidence,
+        )

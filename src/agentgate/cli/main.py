@@ -651,5 +651,37 @@ def redteam_cmd(
         sys.exit(1)
 
 
+@cli.command("compliance")
+@click.argument("scenario_paths", nargs=-1, type=click.Path(exists=True, path_type=Path))
+@click.option("--markdown", "as_md", is_flag=True, default=False, help="Output Markdown table.")
+def compliance_cmd(scenario_paths: tuple[Path, ...], as_md: bool) -> None:
+    """Run scenarios and emit an OWASP Agentic Top 10 compliance scorecard."""
+    import json
+
+    from agentgate.reports.compliance import (
+        build_compliance_scorecard,
+        render_compliance_markdown,
+    )
+
+    cfg = load_project_config()
+    paths = _resolve_scenario_paths(tuple(str(p) for p in scenario_paths), cfg)
+    scenarios = load_scenarios(paths)
+    report = run_suite(scenarios, config=cfg, runs_override=1)
+    card = build_compliance_scorecard(report)
+    if as_md:
+        click.echo(render_compliance_markdown(card))
+    else:
+        click.echo(json.dumps(card, indent=2))
+    sys.exit(0 if report.passed else 1)
+
+
+@cli.command("mcp-serve")
+def mcp_serve_cmd() -> None:
+    """Launch AgentGate as a stdio JSON-RPC 2.0 MCP server for coding agents."""
+    from agentgate.integrations.mcp_server import serve_stdio
+
+    serve_stdio()
+
+
 if __name__ == "__main__":
     cli()

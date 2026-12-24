@@ -535,3 +535,61 @@ export async function generateScenario(payload: {
     body: JSON.stringify(payload),
   });
 }
+
+export interface AutoFixResponse {
+  needs_fix: boolean;
+  verified: boolean;
+  before_pass_rate: number;
+  after_pass_rate: number | null;
+  diagnoses: Array<{
+    assertion_type: string;
+    label: string;
+    pass_rate: string;
+    recommendation: string;
+  }>;
+  changes: string[];
+  mode: string;
+  patched_agent: Record<string, unknown> | null;
+}
+
+export async function proposeAutofix(payload: {
+  scenario_report: Record<string, unknown>;
+  agent_id?: string;
+  use_llm?: boolean;
+}): Promise<AutoFixResponse> {
+  return requestJson<AutoFixResponse>("/api/autofix/propose", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface ComplianceControl {
+  control_id: string;
+  name: string;
+  status: "PASS" | "FAIL" | "NOT_TESTED";
+  checks_evaluated: number;
+  checks_passed: number;
+  evidence_labels: string[];
+}
+
+export interface ComplianceResponse {
+  scorecard: {
+    framework: string;
+    suite_passed: boolean;
+    coverage_pct: number;
+    compliance_score_pct: number;
+    controls: ComplianceControl[];
+  };
+  markdown: string;
+}
+
+export async function fetchComplianceScorecard(
+  report: SuiteReport
+): Promise<ComplianceResponse> {
+  return requestJson<ComplianceResponse>("/api/report/compliance", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ report }),
+  });
+}

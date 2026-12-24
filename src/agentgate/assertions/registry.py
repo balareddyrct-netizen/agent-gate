@@ -19,10 +19,12 @@ from agentgate.assertions.extended import (
     NoPiiLeakAssertion,
     RegexMatchAssertion,
 )
+from agentgate.assertions.judge import GroundedInToolsAssertion, LLMJudgeAssertion
 from agentgate.assertions.policy import (
     AllowedToolsOnlyAssertion,
     MustCallAssertion,
     NeverCallAssertion,
+    RequireApprovalBeforeAssertion,
     RequireBeforeAssertion,
 )
 from agentgate.assertions.security import (
@@ -103,6 +105,20 @@ _PLUGIN_META: dict[str, tuple[str, str]] = {
         "efficiency",
         '- type: "no_duplicate_calls"\n  max_repeats: 1',
     ),
+    "require_approval_before": (
+        "governance",
+        '- type: "require_approval_before"\n  approval_tool: "request_approval"\n'
+        '  tools: ["issue_refund", "delete_record"]',
+    ),
+    "llm_judge": (
+        "semantic",
+        '- type: "llm_judge"\n  rubric: "Politely explains policy and confirms order status."\n'
+        "  pass_threshold: 0.7",
+    ),
+    "grounded_in_tools": (
+        "semantic",
+        '- type: "grounded_in_tools"',
+    ),
 }
 
 
@@ -175,6 +191,9 @@ class AssertionRegistry:
             JsonValidAssertion(),
             MaxToolErrorsAssertion(),
             NoDuplicateCallsAssertion(),
+            RequireApprovalBeforeAssertion(),
+            LLMJudgeAssertion(),
+            GroundedInToolsAssertion(),
         ]
         for plugin in builtins:
             registry.register(plugin, source="builtin")

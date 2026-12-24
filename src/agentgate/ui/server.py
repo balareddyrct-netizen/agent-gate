@@ -1206,6 +1206,53 @@ def _make_handler(
                 if path == "/api/baseline/save":
                     self._send_json(200, state.save_baseline_from_payload(payload))
                     return
+                if path == "/api/autofix/propose":
+                    from agentgate.agents.autofix import propose_and_verify_fix
+                    from agentgate.runner.models import ScenarioReport
+
+                    state._rate_limiter.check(
+                        f"autofix:{client_ip}", max_requests=20, window_seconds=60.0
+                    )
+                    raw_sc_rep = payload.get("scenario_report")
+                    if not isinstance(raw_sc_rep, dict):
+                        raise ConfigError("Missing 'scenario_report' object.")
+                    sc_rep = ScenarioReport.model_validate(raw_sc_rep)
+                    agent_obj = None
+                    raw_agent_id = str(payload.get("agent_id") or "").strip()
+                    if raw_agent_id:
+                        with contextlib.suppress(AgentGateError):
+                            agent_obj = state._studio.get_agent(raw_agent_id)
+                    sc_obj = None
+                    raw_sc_id = str(payload.get("custom_scenario_id") or "").strip()
+                    if raw_sc_id:
+                        with contextlib.suppress(AgentGateError):
+                            rec = state._custom_scenarios.get_scenario(raw_sc_id)
+                            sc_obj = Scenario.model_validate(rec["scenario"])
+                    fix_res = propose_and_verify_fix(
+                        sc_rep,
+                        agent=agent_obj,
+                        scenario=sc_obj,
+                        config=state.config,
+                        use_llm=bool(payload.get("use_llm", False)),
+                    )
+                    self._send_json(200, fix_res)
+                    return
+                if path == "/api/report/compliance":
+                    from agentgate.reports.compliance import (
+                        build_compliance_scorecard,
+                        render_compliance_markdown,
+                    )
+
+                    raw_report = payload.get("report")
+                    if not isinstance(raw_report, dict):
+                        raise ConfigError("Missing 'report' object")
+                    rep_obj = SuiteReport.model_validate(raw_report)
+                    card = build_compliance_scorecard(rep_obj)
+                    self._send_json(
+                        200,
+                        {"scorecard": card, "markdown": render_compliance_markdown(card)},
+                    )
+                    return
                 if path == "/api/report/html":
                     raw_report = payload.get("report")
                     if not isinstance(raw_report, dict):

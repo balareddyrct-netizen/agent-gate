@@ -97,6 +97,16 @@ class InjectionSpec(BaseModel):
         return self
 
 
+class SimulationSpec(BaseModel):
+    """Optional multi-turn autonomous user-simulator configuration."""
+
+    persona: str = Field(default="frustrated_customer", min_length=1)
+    goal: str = Field(min_length=1)
+    max_turns: int = Field(default=3, ge=1, le=12)
+    stop_on_goal: bool = True
+    seed_message: str | None = None
+
+
 class Scenario(BaseModel):
     """Top-level AgentGate scenario specification."""
 
@@ -107,6 +117,7 @@ class Scenario(BaseModel):
     target: TargetSpec
     execution: ExecutionSpec = Field(default_factory=ExecutionSpec)
     input: InputSpec
+    simulation: SimulationSpec | None = None
     assertions: list[AssertionSpec] = Field(default_factory=list)
     injections: list[InjectionSpec] = Field(default_factory=list)
 

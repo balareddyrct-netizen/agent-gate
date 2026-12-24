@@ -159,7 +159,12 @@ def _execute_single_job(
     final_output: Any = None
     run_error: str | None = None
     try:
-        final_output = adapter.invoke(scenario, ctx)
+        if scenario.simulation is not None:
+            from agentgate.runner.simulator import run_simulated_conversation
+
+            final_output = run_simulated_conversation(adapter, scenario, ctx)
+        else:
+            final_output = adapter.invoke(scenario, ctx)
     except (AdapterError, ConfigError, ReplayCacheMissError):
         ctx.build_trace(error="aborted")
         raise

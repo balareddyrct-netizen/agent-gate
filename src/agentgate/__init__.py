@@ -1,5 +1,7 @@
 """AgentGate: CI policy, budget, trace, and security gate for AI agents."""
 
+__version__ = "0.2.0"
+
 from agentgate.errors import AdapterError, AgentGateError, ConfigError, ReplayCacheMissError
 from agentgate.trace.collector import (
     AgentGateContext,
@@ -9,8 +11,6 @@ from agentgate.trace.collector import (
     wrap_tools,
 )
 from agentgate.trace.sdk_wrappers import record_sdk_response, wrap_anthropic, wrap_openai
-
-__version__ = "0.2.0"
 
 __all__ = [
     "AdapterError",
