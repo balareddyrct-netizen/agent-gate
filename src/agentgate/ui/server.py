@@ -31,6 +31,7 @@ from agentgate.accounts import (
     UserPublic,
     create_account_store,
 )
+from agentgate.accounts.api_keys import APIKeyStore
 from agentgate.accounts.security import is_production_env
 from agentgate.builder import (
     BUILTIN_STUDIO_TOOLS,
@@ -135,6 +136,7 @@ class UIState:
         self._history = RunHistoryStore(hist_path)
         self._studio = StudioStore(hist_path.parent / "studio", seed_defaults=True)
         self._custom_scenarios = CustomScenarioStore(hist_path.parent / "custom_scenarios")
+        self._api_keys = APIKeyStore(hist_path.parent / "accounts" / "api_keys.json")
         self._accounts = create_account_store(hist_path.parent / "accounts")
         self._rate_limiter = RateLimiter()
         self._otp = OtpManager()
@@ -198,7 +200,7 @@ class UIState:
         return result
 
     def verify_bearer(self, authorization_header: str | None) -> bool:
-        """Constant-time verification accepting configured auth_token OR valid user session."""
+        """Constant-time verification accepting auth_token, user session, or agk_* CI key."""
         if not self.auth_token:
             return True
         candidate = self.extract_bearer(authorization_header)
@@ -206,6 +208,8 @@ class UIState:
             return False
         if hmac.compare_digest(candidate, self.auth_token):
             return True
+        if candidate.startswith("agk_"):
+            return self._api_keys.verify_key(candidate) is not None
         return self._accounts.authenticate_token(candidate) is not None
 
     def get_health(self) -> dict[str, Any]:
@@ -774,6 +778,34 @@ def _make_handler(
                 if path == "/api/auth/providers":
                     self._send_json(200, state._oauth.provider_status())
                     return
+                if path == "/api/badge/latest.svg":
+                    from agentgate.reports.badge import render_status_badge_svg
+
+                    with state._lock:
+                        rep = state.latest_report
+                    if rep is None:
+                        svg = render_status_badge_svg("AgentGate", "READY", color="#111111")
+                    elif rep.passed:
+                        svg = render_status_badge_svg(
+                            "AgentGate",
+                            f"PASS {rep.passed_scenarios}/{rep.total_scenarios}",
+                            color="#16a34a",
+                        )
+                    else:
+                        svg = render_status_badge_svg(
+                            "AgentGate",
+                            f"FAIL {rep.failed_scenarios}/{rep.total_scenarios}",
+                            color="#dc2626",
+                        )
+                    svg_bytes = svg.encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                    self.send_header("Cache-Control", "no-cache, max-age=0")
+                    self.send_header("Content-Length", str(len(svg_bytes)))
+                    self._write_security_headers()
+                    self.end_headers()
+                    self.wfile.write(svg_bytes)
+                    return
                 if path.startswith("/api/runs/") and path.endswith("/public"):
                     run_id = path.removeprefix("/api/runs/").removesuffix("/public").strip("/")
                     self._send_json(200, state.load_public_run(run_id))
@@ -868,6 +900,11 @@ def _make_handler(
                             for e in state._accounts.list_environments(ws_id)
                         ]
                         self._send_json(200, {"environments": envs})
+                        return
+                    if path == "/api/keys":
+                        qs = parse_qs(parsed.query)
+                        ws_filter = qs.get("workspace_id", [None])[0]
+                        self._send_json(200, {"keys": state._api_keys.list_keys(ws_filter)})
                         return
                     if path == "/api/scenarios/custom":
                         self._send_json(
@@ -1253,6 +1290,36 @@ def _make_handler(
                         {"scorecard": card, "markdown": render_compliance_markdown(card)},
                     )
                     return
+                if path == "/api/keys":
+                    created = state._api_keys.create_key(
+                        str(payload.get("label") or ""),
+                        workspace_id=str(payload.get("workspace_id") or "global"),
+                    )
+                    self._send_json(200, created)
+                    return
+                if path == "/api/reports/upload":
+                    raw_report = payload.get("report")
+                    if not isinstance(raw_report, dict):
+                        raise ConfigError("Missing 'report' object.")
+                    uploaded = SuiteReport.model_validate(raw_report)
+                    with state._lock:
+                        state.latest_report = uploaded
+                        state._runs_total += 1
+                        if uploaded.passed:
+                            state._runs_passed += 1
+                        else:
+                            state._runs_failed += 1
+                    state._persist_report(uploaded)
+                    self._send_json(
+                        200,
+                        {
+                            "accepted": True,
+                            "passed": uploaded.passed,
+                            "total_scenarios": uploaded.total_scenarios,
+                            "total_runs": uploaded.total_runs,
+                        },
+                    )
+                    return
                 if path == "/api/report/html":
                     raw_report = payload.get("report")
                     if not isinstance(raw_report, dict):
@@ -1307,6 +1374,11 @@ def _make_handler(
                         ws_id, user_id=user.id if user is not None else None
                     )
                     self._send_json(200 if deleted else 404, {"deleted": deleted})
+                    return
+                if path.startswith("/api/keys/"):
+                    key_id = path.removeprefix("/api/keys/").strip("/")
+                    revoked = state._api_keys.revoke_key(key_id)
+                    self._send_json(200 if revoked else 404, {"deleted": revoked})
                     return
                 if path.startswith("/api/scenarios/custom/"):
                     sc_id = path.removeprefix("/api/scenarios/custom/").strip("/")

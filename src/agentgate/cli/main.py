@@ -683,5 +683,55 @@ def mcp_serve_cmd() -> None:
     serve_stdio()
 
 
+@cli.command("matrix")
+@click.argument("scenario_paths", nargs=-1, type=click.Path(exists=True, path_type=Path))
+@click.option(
+    "--models",
+    default="mock-fast,mock-accurate",
+    show_default=True,
+    help="Comma-separated model IDs to compare.",
+)
+@click.option("--runs", default=1, show_default=True, type=int, help="Runs per model.")
+def matrix_cmd(scenario_paths: tuple[Path, ...], models: str, runs: int) -> None:
+    """Compare scenario pass rate, cost, and p95 latency across multiple models."""
+    from rich.table import Table
+
+    from agentgate.adapters.base import resolve_adapter
+    from agentgate.runner.matrix import run_model_matrix
+
+    cfg = load_project_config()
+    paths = _resolve_scenario_paths(tuple(str(p) for p in scenario_paths), cfg)
+    scenarios = load_scenarios(paths)
+    model_list = [m.strip() for m in models.split(",") if m.strip()]
+
+    def _factory(_model_id: str) -> object:
+        return resolve_adapter(scenarios[0].target)
+
+    result = run_model_matrix(
+        scenarios,
+        model_list,
+        _factory,  # type: ignore[arg-type]
+        config=cfg,
+        runs_override=max(1, runs),
+    )
+    table = Table(
+        title=f"AgentGate Multi-Model Matrix (Recommended: {result['recommended_model']})"
+    )
+    table.add_column("Model")
+    table.add_column("Pass Rate")
+    table.add_column("Cost (USD)")
+    table.add_column("p95 Latency")
+    table.add_column("Pareto")
+    for row in result["results"]:
+        table.add_row(
+            str(row["model"]),
+            f"{float(row['pass_rate']) * 100:.1f}%",
+            f"${float(row['total_cost_usd']):.5f}",
+            f"{float(row['p95_latency_ms']):.1f}ms",
+            "★ Optimal" if row["pareto_optimal"] else "—",
+        )
+    Console().print(table)
+
+
 if __name__ == "__main__":
     cli()

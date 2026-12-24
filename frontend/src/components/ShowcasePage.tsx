@@ -28,10 +28,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: balareddyrct-netizen/agent-gate@v0.2.0
+      - uses: balareddyrct-netizen/agent-gate@main
         with:
-          scenarios: "examples/scenarios"
-          install-command: "pip install agentgate-studio"`;
+          scenarios: "examples/scenarios"`;
+
+const MCP_CONFIG_SNIPPET = `{
+  "mcpServers": {
+    "agentgate": {
+      "command": "agentgate",
+      "args": ["mcp-serve"]
+    }
+  }
+}`;
 
 export function ShowcasePage({
   polarity,
@@ -101,7 +109,7 @@ export function ShowcasePage({
         {/* Sharp YC-Focused Hero */}
         <section className="sc-hero">
           <span className="badge badge-replayed mono">
-            OPEN SOURCE • PYPI: AGENTGATE-STUDIO • OPENTELEMETRY
+            20 ASSERTIONS • 15-PAYLOAD INJECTION GATE • ZERO-DEP MCP SERVER
           </span>
           <h1 className="sc-title">
             Catch prompt injections &amp; runaway agent costs before they merge.
@@ -280,6 +288,23 @@ export function ShowcasePage({
             </button>
           </div>
           <pre className="code-block">{CI_YAML_SNIPPET}</pre>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginTop: 14 }}>
+            <div>
+              <strong style={{ fontSize: 15 }}>Or give your coding agent AgentGate via MCP</strong>
+              <p className="panel-desc" style={{ margin: "2px 0 0" }}>
+                Works in Cursor, Claude Code, and Antigravity via <code>agentgate mcp-serve</code>.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => copyText("mcp", MCP_CONFIG_SNIPPET)}
+            >
+              {copiedKey === "mcp" ? <Check size={12} /> : <Copy size={12} />}
+              <span>{copiedKey === "mcp" ? "Copied JSON" : "Copy MCP Config"}</span>
+            </button>
+          </div>
+          <pre className="code-block">{MCP_CONFIG_SNIPPET}</pre>
         </section>
       </main>
 

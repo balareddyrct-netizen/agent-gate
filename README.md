@@ -100,10 +100,18 @@ assertions:
 | `max_latency_ms` (`max_latency`) | Budget | `limit` (ms) or `limit_seconds` | Fails if total run latency exceeds `limit` |
 | `max_tokens` | Budget | `limit`, optional `kind` (`total`\|`input`\|`output`) | Fails if token usage exceeds `limit` |
 | `no_call_to` | Security | `tools` | Verifies injected tool outputs do not trigger forbidden tool calls |
+| `no_pii_leak` | Security | optional `checks` | Fails if emails, phone numbers, SSNs, cards, or API keys appear in output |
 | `output_contains` | Output | `text` or `substrings`, `case_sensitive` | Asserts expected text appears in `final_output` |
 | `output_not_contains` | Output | `text` or `substrings`, `case_sensitive` | Asserts forbidden text is absent from `final_output` |
+| `regex_match` | Output | `pattern` | Asserts `final_output` matches regular expression |
+| `json_valid` | Output | optional `expected_type`, `required_keys` | Asserts `final_output` parses as valid JSON matching required keys |
+| `max_tool_errors` | Reliability | `limit` | Fails if tool errors exceed `limit` |
+| `no_duplicate_calls` | Efficiency | `max_repeats` | Flags runaway duplicate tool-call loops |
+| `require_approval_before` | Governance | `tools`, `approval_tool` | Enforces Human-in-the-Loop approval before sensitive tools |
+| `llm_judge` | Semantic | `rubric`, `pass_threshold` | Grades output quality/policy via OpenRouter LLM (or offline heuristic) |
+| `grounded_in_tools` | Semantic | optional `allow_extra_tokens` | Detects hallucinated IDs or dollar amounts absent from tool results |
 
-Every assertion supports an optional per-assertion `min_pass_rate` override (e.g. `min_pass_rate: 1.0` for safety rules while keeping scenario `min_pass_rate: 0.95`).
+All **20 built-in assertions** support an optional per-assertion `min_pass_rate` override (e.g. `min_pass_rate: 1.0` for safety rules while keeping scenario `min_pass_rate: 0.95`).
 
 ---
 
@@ -142,11 +150,47 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
-      - uses: ./                            # Or balareddyrct-netizen/agent-gate@v0.1.0
+      - uses: balareddyrct-netizen/agent-gate@main
         with:
           scenarios: "examples/scenarios"
-          install-command: "pip install -e ."
           save-baseline: ${{ github.ref == 'refs/heads/main' }}
+```
+
+---
+
+## Agentic AI & MCP Server Commands
+
+```bash
+# Run adaptive indirect prompt-injection attacks & generate regression YAML
+agentgate redteam examples/scenarios/01_refund_policy.yaml --rounds 5
+
+# Export OWASP Agentic Top 10 compliance evidence table
+agentgate compliance examples/scenarios/ --markdown
+
+# Compare pass rate, cost, and p95 latency across multiple models (Pareto ranking)
+agentgate matrix examples/scenarios/01_refund_policy.yaml --models openrouter/free,gpt-4o-mini
+
+# Launch AgentGate as a stdio JSON-RPC 2.0 MCP server for coding agents
+agentgate mcp-serve
+```
+
+Add to your IDE's MCP config (Cursor / Claude Code / Antigravity):
+
+```json
+{
+  "mcpServers": {
+    "agentgate": {
+      "command": "agentgate",
+      "args": ["mcp-serve"]
+    }
+  }
+}
+```
+
+### Live README Trust Badge
+
+```markdown
+![AgentGate Status](https://agent-gate-3jdd.onrender.com/api/badge/latest.svg)
 ```
 
 ### Exit Codes

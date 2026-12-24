@@ -34,9 +34,9 @@ inputs:
     required: false
     default: ""
   agentgate-version:
-    description: "AgentGate package specifier to install (e.g. 'agentgate==0.1.0' or '.')."
+    description: "AgentGate package specifier to install (e.g. 'agentgate-studio==0.2.0' or '.')."
     required: false
-    default: "agentgate"
+    default: "agentgate-studio"
   python-version:
     description: "Python version to provision."
     required: false

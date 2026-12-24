@@ -593,3 +593,34 @@ export async function fetchComplianceScorecard(
     body: JSON.stringify({ report }),
   });
 }
+
+export interface ApiKeyItem {
+  id: string;
+  workspace_id: string;
+  label: string;
+  key_prefix: string;
+  scopes: string[];
+  created_at: string;
+  last_used_at?: string | null;
+  api_key?: string;
+}
+
+export async function fetchApiKeys(workspaceId?: string): Promise<ApiKeyItem[]> {
+  const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : "";
+  const data = await requestJson<{ keys: ApiKeyItem[] }>(`/api/keys${qs}`);
+  return data.keys;
+}
+
+export async function createApiKey(label: string, workspaceId = "global"): Promise<ApiKeyItem> {
+  return requestJson<ApiKeyItem>("/api/keys", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label, workspace_id: workspaceId }),
+  });
+}
+
+export async function revokeApiKey(keyId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(`/api/keys/${encodeURIComponent(keyId)}`, {
+    method: "DELETE",
+  });
+}

@@ -1,6 +1,13 @@
-import { useState } from "react";
-import { LogOut, Plus, Trash2, User, X } from "lucide-react";
-import type { AccountUser, AccountWorkspace } from "../api/client";
+import { useEffect, useState } from "react";
+import { Check, Copy, KeyRound, LogOut, Plus, Trash2, User, X } from "lucide-react";
+import {
+  createApiKey,
+  fetchApiKeys,
+  revokeApiKey,
+  type AccountUser,
+  type AccountWorkspace,
+  type ApiKeyItem,
+} from "../api/client";
 
 interface AccountModalProps {
   open: boolean;
@@ -34,8 +41,19 @@ export function AccountModal({
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [newWsName, setNewWsName] = useState("");
+  const [apiKeys, setApiKeys] = useState<ApiKeyItem[]>([]);
+  const [newKeyLabel, setNewKeyLabel] = useState("");
+  const [revealedKey, setRevealedKey] = useState("");
+  const [copiedKey, setCopiedKey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!open || !user) return;
+    void fetchApiKeys(activeWorkspaceId || undefined)
+      .then(setApiKeys)
+      .catch(() => setApiKeys([]));
+  }, [open, user, activeWorkspaceId]);
 
   if (!open) return null;
 
@@ -260,6 +278,99 @@ export function AccountModal({
                     <Plus size={13} /> Create
                   </button>
                 </form>
+              </div>
+
+              <div
+                style={{
+                  borderBlockStart: "1px solid var(--border)",
+                  paddingBlockStart: 14,
+                  display: "grid",
+                  gap: 8,
+                }}
+              >
+                <strong
+                  className="mono"
+                  style={{ fontSize: 11, letterSpacing: "0.06em", display: "inline-flex", gap: 6, alignItems: "center" }}
+                >
+                  <KeyRound size={12} /> CI API KEYS ({apiKeys.length})
+                </strong>
+                {revealedKey ? (
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                      padding: 8,
+                      border: "1px solid var(--status-pass)",
+                      borderRadius: "var(--radius-sm)",
+                      fontSize: 11.5,
+                    }}
+                  >
+                    <code className="mono" style={{ wordBreak: "break-all" }}>
+                      {revealedKey}
+                    </code>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(revealedKey);
+                        setCopiedKey(true);
+                        window.setTimeout(() => setCopiedKey(false), 1500);
+                      }}
+                    >
+                      {copiedKey ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{copiedKey ? "Copied" : "Copy"}</span>
+                    </button>
+                  </div>
+                ) : null}
+                <div className="wb-env-list">
+                  {apiKeys.map((k) => (
+                    <div key={k.id} className="wb-env-item" style={{ padding: "6px 10px" }}>
+                      <div style={{ display: "grid", gap: 2 }}>
+                        <span style={{ fontSize: 12, fontWeight: 600 }}>{k.label}</span>
+                        <span className="mono muted" style={{ fontSize: 10 }}>
+                          {k.key_prefix}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        aria-label={`Revoke key ${k.label}`}
+                        onClick={async () => {
+                          await revokeApiKey(k.id);
+                          setApiKeys((prev) => prev.filter((item) => item.id !== k.id));
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <input
+                    className="tester-input"
+                    placeholder="Key label (e.g. github-actions-prod)"
+                    value={newKeyLabel}
+                    onChange={(e) => setNewKeyLabel(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={busy || !newKeyLabel.trim()}
+                    onClick={async () => {
+                      const created = await createApiKey(
+                        newKeyLabel.trim(),
+                        activeWorkspaceId || "global"
+                      );
+                      setApiKeys((prev) => [...prev, created]);
+                      if (created.api_key) setRevealedKey(created.api_key);
+                      setNewKeyLabel("");
+                    }}
+                  >
+                    Generate
+                  </button>
+                </div>
               </div>
             </div>
           )}
