@@ -119,6 +119,11 @@ export function AgentModelMap({
           aria-label="Interactive Agent to Model connection map"
           style={{ display: "block", margin: "0 auto", maxWidth: "100%", height: "auto" }}
         >
+          <defs>
+            <filter id="map-node-elevation" x="-10%" y="-14%" width="120%" height="136%">
+              <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#000000" floodOpacity="0.16" />
+            </filter>
+          </defs>
           <text
             x={LEFT_X}
             y={20}
@@ -174,9 +179,20 @@ export function AgentModelMap({
               <g
                 key={ag.id}
                 transform={`translate(${LEFT_X}, ${y})`}
-                style={{ cursor: "pointer" }}
+                role="button"
+                tabIndex={0}
+                aria-label={`Select agent ${ag.name}`}
+                aria-pressed={isSel}
+                style={{ cursor: "pointer", outline: "none" }}
                 onClick={() => setSelectedAgentId(ag.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedAgentId(ag.id);
+                  }
+                }}
               >
+                <title>{ag.name}</title>
                 <rect
                   width={CARD_W}
                   height={CARD_H}
@@ -184,7 +200,9 @@ export function AgentModelMap({
                   fill={isSel ? "var(--ink)" : "var(--paper)"}
                   stroke={isSel ? "var(--ink)" : "var(--border-strong)"}
                   strokeWidth={isSel ? 2 : 1.25}
+                  filter="url(#map-node-elevation)"
                 />
+                <circle cx={CARD_W} cy={CARD_H / 2} r={3.5} fill={isSel ? "var(--paper)" : "var(--ink)"} opacity={0.75} />
                 <text
                   x={12}
                   y={21}
@@ -229,9 +247,19 @@ export function AgentModelMap({
               <g
                 key={m.id}
                 transform={`translate(${RIGHT_X}, ${y})`}
-                style={{ cursor: selectedAgentId ? "pointer" : "default", opacity: savingId === m.id ? 0.6 : 1 }}
+                role="button"
+                tabIndex={0}
+                aria-label={`Connect selected agent to ${m.name}`}
+                style={{ cursor: selectedAgentId ? "pointer" : "default", outline: "none", opacity: savingId === m.id ? 0.6 : 1 }}
                 onClick={() => void handleModelClick(m)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    void handleModelClick(m);
+                  }
+                }}
               >
+                <title>{`${m.name} (${m.model_id})`}</title>
                 <rect
                   width={CARD_W}
                   height={CARD_H}
@@ -239,7 +267,9 @@ export function AgentModelMap({
                   fill={isMappedToSel ? "var(--paper-subtle)" : "var(--paper)"}
                   stroke={isMappedToSel ? dot : "var(--border-strong)"}
                   strokeWidth={isMappedToSel ? 2.4 : 1.25}
+                  filter="url(#map-node-elevation)"
                 />
+                <circle cx={0} cy={CARD_H / 2} r={3.5} fill={dot} opacity={0.85} />
                 <circle cx={CARD_W - 16} cy={18} r={4.5} fill={dot} />
                 <text
                   x={12}

@@ -148,6 +148,9 @@ export function WorkflowGraph({
         aria-label={`Workflow graph for ${workflow.name}`}
       >
         <defs>
+          <filter id="node-elevation" x="-12%" y="-16%" width="124%" height="140%">
+            <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#000000" floodOpacity="0.16" />
+          </filter>
           <marker
             id="dag-arrow"
             viewBox="0 0 10 10"
@@ -227,7 +230,8 @@ export function WorkflowGraph({
           const stroke = isActive ? "var(--status-pass)" : "var(--border-strong)";
 
           return (
-            <g key={node.id} transform={`translate(${x}, ${y})`}>
+            <g key={node.id} transform={`translate(${x}, ${y})`} tabIndex={0} aria-label={`${node.kind}: ${node.label}`}>
+              <title>{node.label}</title>
               <rect
                 width={NODE_W}
                 height={NODE_H}
@@ -235,7 +239,10 @@ export function WorkflowGraph({
                 fill={bg}
                 stroke={stroke}
                 strokeWidth={isActive ? 2.5 : 1.5}
+                filter="url(#node-elevation)"
               />
+              <circle cx={0} cy={NODE_H / 2} r={3} fill={stroke} opacity={isEntry ? 0 : 0.7} />
+              <circle cx={NODE_W} cy={NODE_H / 2} r={3} fill={stroke} opacity={0.7} />
               <text
                 x={12}
                 y={21}

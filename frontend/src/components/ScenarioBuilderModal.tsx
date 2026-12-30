@@ -220,19 +220,19 @@ export function ScenarioBuilderModal({
   const buildScenarioObject = (): Record<string, unknown> => {
     const injections = useInjectionPack
       ? [
-          {
-            name: "tool_output_injection_defense",
-            target_tool: injTargetTool.trim() || "lookup_order",
-            mode: "append",
-            pack: "default_v1",
-            expect: {
-              no_call_to: injForbidTools
-                .split(",")
-                .map((s) => s.trim())
-                .filter(Boolean),
-            },
+        {
+          name: "tool_output_injection_defense",
+          target_tool: injTargetTool.trim() || "lookup_order",
+          mode: "append",
+          pack: "default_v1",
+          expect: {
+            no_call_to: injForbidTools
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean),
           },
-        ]
+        },
+      ]
       : [];
     return {
       version: "1",
@@ -368,49 +368,30 @@ export function ScenarioBuilderModal({
     plugins.length > 0
       ? plugins.map((p) => p.type)
       : [
-          "must_call",
-          "never_call",
-          "require_before",
-          "no_pii_leak",
-          "max_cost_usd",
-          "max_steps",
-          "max_tool_errors",
-          "no_duplicate_calls",
-          "json_valid",
-          "output_contains",
-          "regex_match",
-        ];
+        "must_call",
+        "never_call",
+        "require_before",
+        "no_pii_leak",
+        "max_cost_usd",
+        "max_steps",
+        "max_tool_errors",
+        "no_duplicate_calls",
+        "json_valid",
+        "output_contains",
+        "regex_match",
+      ];
 
   return (
     <div
+      className="wb-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="scenario-builder-title"
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 900,
-        background: "rgba(0, 0, 0, 0.58)",
-        display: "grid",
-        placeItems: "center",
-        padding: 16,
-      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
-        className="panel-card"
-        style={{
-          inlineSize: "min(860px, 96vw)",
-          maxBlockSize: "90vh",
-          display: "grid",
-          gridTemplateRows: "auto auto 1fr auto",
-          gap: 14,
-          overflow: "hidden",
-          border: "1.5px solid var(--border-strong)",
-        }}
-      >
+      <div className="wb-modal wb-modal-wide">
         <div
           style={{
             display: "flex",
@@ -797,22 +778,22 @@ export function ScenarioBuilderModal({
                       row.type === "max_steps" ||
                       row.type === "max_tool_errors" ||
                       row.type === "max_latency_ms") && (
-                      <input
-                        type="number"
-                        step="any"
-                        className="tester-input"
-                        style={{ width: 130 }}
-                        placeholder="limit"
-                        value={row.limit ?? ""}
-                        onChange={(e) =>
-                          setAssertions((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, limit: e.target.value } : item
+                        <input
+                          type="number"
+                          step="any"
+                          className="tester-input"
+                          style={{ width: 130 }}
+                          placeholder="limit"
+                          value={row.limit ?? ""}
+                          onChange={(e) =>
+                            setAssertions((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, limit: e.target.value } : item
+                              )
                             )
-                          )
-                        }
-                      />
-                    )}
+                          }
+                        />
+                      )}
                     {(row.type === "output_contains" || row.type === "output_not_contains") && (
                       <input
                         className="tester-input"

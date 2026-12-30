@@ -588,7 +588,7 @@ export function App() {
 
   return (
     <ErrorBoundary>
-      <div className="app-shell">
+      <div className="app-shell" data-mode={appMode}>
         <header className="top-bar">
           <div className="top-bar-group">
             <div className="brand">

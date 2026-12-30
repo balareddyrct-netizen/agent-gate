@@ -108,13 +108,6 @@ CREATE TABLE IF NOT EXISTS ag_studio_models (
     payload TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS ag_studio_models (
-    id TEXT PRIMARY KEY,
-    workspace_id TEXT NOT NULL DEFAULT 'global',
-    payload TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
 """
 
 

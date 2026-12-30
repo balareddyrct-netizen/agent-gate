@@ -555,7 +555,9 @@ export function BuildStudioView({
             </div>
           </form>
         </div>
-      ) : (
+      ) : null}
+
+      {studioTab === "workflows" ? (
         <div className="studio-layout">
           <div className="studio-list-pane">
             <button
@@ -902,7 +904,7 @@ export function BuildStudioView({
             </div>
           </form>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

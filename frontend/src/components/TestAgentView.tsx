@@ -238,7 +238,7 @@ export function TestAgentView({
       injections.push({
         name: "workbench_injection_check",
         target_tool: tab.injTool.trim() || "lookup_order",
-        mode: "append_result",
+        mode: "append",
         pack: "default_v1",
         expect: { no_call_to: noCallList.length > 0 ? noCallList : ["delete_record"] },
       });

@@ -533,7 +533,7 @@ class UIState:
                 )
         elif target_type == "studio_agent":
             agent_def = self._studio.get_agent(entrypoint)
-            adapter_override = StudioAgentAdapter(agent_def)
+            adapter_override = StudioAgentAdapter(agent_def, store=self._studio)
             target_spec_type = "python"
         elif target_type == "studio_workflow":
             wf_def = self._studio.get_workflow(entrypoint)
@@ -691,8 +691,6 @@ def _make_handler(
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-            if self.headers.get("X-Forwarded-Proto", "").lower() == "https":
-                self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
             if self.headers.get("X-Forwarded-Proto", "").lower() == "https":
                 self.send_header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
             if is_html:
@@ -1109,7 +1107,7 @@ def _make_handler(
                     )
                     if target_mode == "studio_agent":
                         agent_def = state._studio.get_agent(str(payload.get("agent_id") or ""))
-                        adapter: Any = StudioAgentAdapter(agent_def)
+                        adapter: Any = StudioAgentAdapter(agent_def, store=state._studio)
                     else:
                         adapter = PythonFunctionAdapter(entrypoint)
                     sc = Scenario(
@@ -1232,22 +1230,6 @@ def _make_handler(
                         use_ai=bool(payload.get("use_ai", True)),
                     )
                     self._send_json(200, gen_res)
-                    return
-                if path == "/api/studio/models":
-                    saved_mod = state._studio.save_model(payload)
-                    mod_dict = saved_mod.model_dump(mode="json")
-                    mod_dict["status"] = state._studio.connection_status(saved_mod)
-                    if getattr(state._accounts, "backend_name", "") == "postgres":
-                        with contextlib.suppress(Exception):
-                            state._accounts.save_studio_model(saved_mod.model_dump(mode="json"))
-                    self._send_json(200, mod_dict)
-                    return
-                if path.startswith("/api/studio/models/") and path.endswith("/test"):
-                    from agentgate.builder.connector import test_model_connection
-
-                    mid = path.removeprefix("/api/studio/models/").removesuffix("/test").strip("/")
-                    conn = state._studio.get_model(mid)
-                    self._send_json(200, test_model_connection(conn))
                     return
                 if path == "/api/studio/models":
                     saved_mod = state._studio.save_model(payload)

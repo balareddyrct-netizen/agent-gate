@@ -283,7 +283,7 @@ def init_cmd(target_dir: Path, force: bool, no_ci: bool) -> None:
             "        with:\n"
             '          python-version: "3.11"\n'
             "      - name: Install AgentGate\n"
-            "        run: pip install agentgate\n"
+            "        run: pip install agentgate-studio\n"
             "      - name: Run AgentGate scenarios\n"
             "        run: |\n"
             "          agentgate run scenarios/ \\\n"
@@ -704,8 +704,49 @@ def matrix_cmd(scenario_paths: tuple[Path, ...], models: str, runs: int) -> None
     scenarios = load_scenarios(paths)
     model_list = [m.strip() for m in models.split(",") if m.strip()]
 
-    def _factory(_model_id: str) -> object:
-        return resolve_adapter(scenarios[0].target)
+    def _factory(model_id: str) -> object:
+        class _ModelOverrideAdapter:
+            def __init__(self, target_model: str) -> None:
+                self._model = target_model
+
+            def invoke(self, scenario: object, ctx: object) -> object:
+                from agentgate.schema.scenario import Scenario
+                from agentgate.trace.collector import AgentGateContext
+
+                sc_obj = scenario if isinstance(scenario, Scenario) else scenarios[0]
+                ctx_obj = ctx if isinstance(ctx, AgentGateContext) else None
+                updated_meta = {**sc_obj.input.metadata, "model": self._model}
+                updated_target = (
+                    sc_obj.target.model_copy(
+                        update={
+                            "headers": {
+                                **sc_obj.target.headers,
+                                "X-AgentGate-Model": self._model,
+                            }
+                        }
+                    )
+                    if sc_obj.target.type == "http"
+                    else sc_obj.target
+                )
+                overridden = sc_obj.model_copy(
+                    update={
+                        "target": updated_target,
+                        "input": sc_obj.input.model_copy(update={"metadata": updated_meta}),
+                    }
+                )
+                prev_env = os.environ.get("AGENTGATE_MODEL")
+                os.environ["AGENTGATE_MODEL"] = self._model
+                try:
+                    adapter = resolve_adapter(overridden.target)
+                    assert ctx_obj is not None
+                    return adapter.invoke(overridden, ctx_obj)
+                finally:
+                    if prev_env is None:
+                        os.environ.pop("AGENTGATE_MODEL", None)
+                    else:
+                        os.environ["AGENTGATE_MODEL"] = prev_env
+
+        return _ModelOverrideAdapter(model_id)
 
     result = run_model_matrix(
         scenarios,

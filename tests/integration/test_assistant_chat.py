@@ -60,7 +60,7 @@ def test_assistant_chat_builtin_modes_and_validation(
                 json={"message": "List installed plugins"},
             )
             assert plug_resp.status_code == 200
-            assert "17 built-in" in plug_resp.json()["reply"]
+            assert "20 built-in" in plug_resp.json()["reply"]
     finally:
         server.shutdown()
         server.server_close()

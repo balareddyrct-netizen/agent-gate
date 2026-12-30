@@ -152,12 +152,15 @@ def _builtin_reply(message: str, context: dict[str, Any] | None) -> str:
 
     if any(k in q for k in ("plugin", "custom", "assertion", "extend")):
         return (
-            "AgentGate ships **17 built-in assertion plugins** (browse them in **TEST → Plugins** "
+            "AgentGate ships **20 built-in assertion plugins** (browse them in **TEST → Plugins** "
             "or run `agentgate plugin list`):\n"
-            "- **Policy**: `never_call`, `must_call`, `require_before`, `allowed_tools_only`\n"
-            "- **Budget**: `max_cost_usd`, `max_steps`, `max_latency_ms`, `max_tokens`\n"
+            "- **Policy & Governance**: `never_call`, `must_call`, `require_before`, "
+            "`allowed_tools_only`, `require_approval_before`\n"
+            "- **Budget**: `max_cost_usd`, `max_steps`, `max_latency_ms`, `max_latency`, "
+            "`max_tokens`\n"
             "- **Security**: `no_call_to`, `no_pii_leak`\n"
             "- **Output**: `output_contains`, `output_not_contains`, `regex_match`, `json_valid`\n"
+            "- **Semantic**: `llm_judge`, `grounded_in_tools`\n"
             "- **Reliability / Efficiency**: `max_tool_errors`, `no_duplicate_calls`\n\n"
             "To create your own pip-installable plugin:\n"
             "```bash\nagentgate plugin new my-check\n```"

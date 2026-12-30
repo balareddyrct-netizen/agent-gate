@@ -29,6 +29,35 @@
   --status-warn: #b45309;
   --status-pass-bg: rgba(21, 128, 61, 0.09);
   --status-fail-bg: rgba(185, 28, 28, 0.09);
+  /* Unified Surface Hierarchy (Paper) */
+  --surface-0: var(--paper);
+  --surface-1: var(--paper-subtle);
+  --surface-2: var(--paper-elevated);
+  --surface-3: #ffffff;
+  --surface-rail: var(--rail-bg);
+  --surface-rail-card: var(--rail-surface);
+  /* Multi-Layered Monochrome Shadow Scale */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 1px rgba(0, 0, 0, 0.04);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 12px -2px rgba(0, 0, 0, 0.07);
+  --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.06), 0 12px 26px -6px rgba(0, 0, 0, 0.11);
+  --shadow-lg: 0 4px 10px rgba(0, 0, 0, 0.08), 0 20px 44px -10px rgba(0, 0, 0, 0.18);
+  --shadow-xl: 0 8px 18px rgba(0, 0, 0, 0.10), 0 28px 64px -12px rgba(0, 0, 0, 0.28);
+  /* Focus Rings & Scrim */
+  --ring-focus: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink);
+  --ring-focus-rail: 0 0 0 2px var(--rail-bg), 0 0 0 4px var(--rail-ink);
+  --backdrop-scrim: rgba(0, 0, 0, 0.56);
+  /* Z-Index Scale */
+  --z-sticky: 40;
+  --z-dropdown: 55;
+  --z-drawer: 70;
+  --z-toast: 80;
+  --z-modal: 90;
+  --z-cmdk: 100;
+  /* Transitions */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 260ms;
 }
 
 :root[data-polarity="dark"] {
@@ -58,6 +87,35 @@
       #000000 4px,
       #ffffff 4px,
       #ffffff 5.5px);
+  /* Unified Surface Hierarchy (Obsidian Dark) */
+  --surface-0: var(--paper);
+  --surface-1: var(--paper-subtle);
+  --surface-2: var(--paper-elevated);
+  --surface-3: #121215;
+  --surface-rail: var(--rail-bg);
+  --surface-rail-card: var(--rail-surface);
+  /* Deep Drop Shadows + Subtle 1px Top Specular Edge for True Obsidian */
+  --shadow-xs: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 2px rgba(0, 0, 0, 0.55);
+  --shadow-sm: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 4px 12px rgba(0, 0, 0, 0.65);
+  --shadow-md: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 12px 28px rgba(0, 0, 0, 0.78);
+  --shadow-lg: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 22px 48px rgba(0, 0, 0, 0.85);
+  --shadow-xl: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 28px 68px rgba(0, 0, 0, 0.92);
+  --backdrop-scrim: rgba(0, 0, 0, 0.72);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
 
 *,
@@ -93,17 +151,31 @@ body {
     "header header"
     "sidebar main";
   min-block-size: 100dvh;
+  background: var(--surface-0);
+}
+
+/* Full-width single-sidebar studio canvas when BUILD mode is active */
+.app-shell[data-mode="build"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "header"
+    "main";
+}
+
+.app-shell[data-mode="build"] > .sidebar-rail {
+  display: none;
 }
 
 .top-bar {
   grid-area: header;
   position: sticky;
   inset-block-start: 0;
-  z-index: 40;
-  background: var(--rail-bg);
+  z-index: var(--z-sticky);
+  background: var(--surface-rail);
   color: var(--rail-ink);
   border-block-end: 1px solid var(--rail-border);
-  padding: 0 14px;
+  box-shadow: var(--shadow-sm);
+  padding: 0 16px;
   min-block-size: 56px;
   display: flex;
   flex-wrap: nowrap;
@@ -179,14 +251,27 @@ body {
   font-weight: 600;
   cursor: pointer;
   border: 1px solid var(--border-strong);
-  background: var(--paper);
+  background: var(--surface-2);
   color: var(--ink);
-  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+  box-shadow: var(--shadow-xs);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard),
+    transform var(--duration-fast) var(--ease-standard);
 }
 
 .btn:hover:not(:disabled) {
   background: var(--ink);
   color: var(--paper);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: var(--shadow-xs);
 }
 
 .btn:disabled {
@@ -198,9 +283,18 @@ body {
 .btn-ghost:focus-visible,
 .btn-icon:focus-visible,
 .wb-env-select:focus-visible,
-.mode-switch-btn:focus-visible {
-  outline: 2px solid var(--border-strong);
-  outline-offset: 2px;
+.mode-switch-btn:focus-visible,
+.tab-btn:focus-visible,
+.scenario-item:focus-visible,
+.studio-card-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+
+.top-bar :focus-visible,
+.sidebar-rail :focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus-rail);
 }
 
 .btn-ghost {
@@ -556,15 +650,33 @@ summary:focus-visible {
   content: "";
   position: absolute;
   inset: auto 0 0;
-  border-block-end: 3px solid var(--ink);
+  border-block-end: 2.5px solid var(--ink);
+  transform-origin: center;
+  animation: ag-tab-underline var(--duration-base) var(--ease-standard);
+}
+
+@keyframes ag-tab-underline {
+  from {
+    transform: scaleX(0.35);
+    opacity: 0.4;
+  }
+
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
 }
 
 .panel-card {
-  background: var(--paper-elevated);
+  background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
   padding: 20px;
   min-inline-size: 0;
+  transition:
+    box-shadow var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard);
 }
 
 .panel-header {
@@ -1765,10 +1877,111 @@ dialog.mono-dialog::backdrop {
   }
 }
 
-/* Tabular Numerals for KPIs & Costs */
+/* Tabular Numerals for KPIs, Tables, Traces & Costs */
 .mono,
-.kpi-value {
+.kpi-value,
+.data-table td,
+.waterfall-row,
+.wb-response-meta,
+.sc-demo-stats {
   font-variant-numeric: tabular-nums;
+}
+
+/* Unified Elevation for Cards, Interactive Rows, Modals & Drawers */
+.kpi-card {
+  box-shadow: var(--shadow-xs);
+  background: var(--surface-2);
+  transition:
+    box-shadow var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.scenario-item,
+.studio-card-btn,
+.sc-card {
+  box-shadow: var(--shadow-xs);
+  transition:
+    transform var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.scenario-item:hover,
+.studio-card-btn:hover,
+.sc-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+.wb-modal-backdrop {
+  background: var(--backdrop-scrim);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: var(--z-modal);
+}
+
+.wb-modal,
+dialog.mono-dialog,
+.login-card {
+  background: var(--surface-3);
+  border: 1.5px solid var(--border-strong);
+  box-shadow: var(--shadow-xl);
+  border-radius: var(--radius-md);
+  animation: ag-modal-in var(--duration-base) var(--ease-standard);
+}
+
+.wb-modal.wb-modal-wide {
+  inline-size: min(860px, 96vw);
+  max-block-size: 90vh;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 14px;
+  padding: 20px;
+  overflow: hidden;
+}
+
+.help-drawer {
+  background: var(--surface-3);
+  box-shadow: var(--shadow-lg);
+  z-index: var(--z-drawer);
+}
+
+.sc-nav,
+.login-topbar {
+  min-block-size: 56px;
+  box-shadow: var(--shadow-xs);
+}
+
+.sc-demo-panel {
+  border-width: 1px;
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-md);
+}
+
+@keyframes ag-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ag-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* Floating Toast Notification */
@@ -1776,7 +1989,7 @@ dialog.mono-dialog::backdrop {
   position: fixed;
   inset-block-end: 20px;
   inset-inline-end: 20px;
-  z-index: 80;
+  z-index: var(--z-toast);
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -1787,8 +2000,9 @@ dialog.mono-dialog::backdrop {
   color: var(--paper);
   font-family: var(--font-mono);
   font-size: 12px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--shadow-lg);
   max-inline-size: min(460px, calc(100vw - 40px));
+  animation: ag-toast-in var(--duration-base) var(--ease-standard);
 }
 
 .toast-close {
@@ -1810,8 +2024,10 @@ dialog.mono-dialog::backdrop {
 .cmdk-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 90;
-  background: rgba(0, 0, 0, 0.56);
+  z-index: var(--z-cmdk);
+  background: var(--backdrop-scrim);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   display: grid;
   justify-items: center;
   align-items: start;
@@ -1821,12 +2037,13 @@ dialog.mono-dialog::backdrop {
 .cmdk-dialog {
   inline-size: 100%;
   max-inline-size: 560px;
-  background: var(--paper);
+  background: var(--surface-3);
   color: var(--ink);
-  border: 2px solid var(--border-strong);
+  border: 1.5px solid var(--border-strong);
   border-radius: var(--radius-md);
   overflow: hidden;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-xl);
+  animation: ag-modal-in var(--duration-base) var(--ease-standard);
 }
 
 .cmdk-search-row {
