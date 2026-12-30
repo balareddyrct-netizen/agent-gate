@@ -29,7 +29,15 @@ export function AgentModelMap({
   onMapAgentToModel,
 }: AgentModelMapProps) {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(agents[0]?.id ?? null);
+  const [hoveredModelId, setHoveredModelId] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"all" | "connected" | "missing_key" | "mock">("all");
   const [savingId, setSavingId] = useState<string | null>(null);
+
+  const visibleModels = models.filter((m) => {
+    if (statusFilter === "all") return true;
+    if (statusFilter === "connected") return m.status === "connected" || m.status === "local";
+    return m.status === statusFilter;
+  });
 
   const resolveModelForAgent = (ag: AgentDefinition): ModelConnection | undefined => {
     if (ag.model_connection_id) {
@@ -39,7 +47,7 @@ export function AgentModelMap({
     return models.find((m) => m.provider === ag.provider);
   };
 
-  const rows = Math.max(1, agents.length, models.length);
+  const rows = Math.max(1, agents.length, visibleModels.length);
   const svgW = RIGHT_X + CARD_W + 24;
   const svgH = TOP_PAD + rows * (CARD_H + GAP_Y) + 18;
 
@@ -107,6 +115,26 @@ export function AgentModelMap({
         </span>
       </div>
 
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} role="group" aria-label="Filter models by status">
+        {(
+          [
+            ["all", "All"],
+            ["connected", "Connected / Local"],
+            ["missing_key", "Missing Key"],
+            ["mock", "Mock"],
+          ] as const
+        ).map(([val, label]) => (
+          <button
+            key={val}
+            type="button"
+            className={`btn btn-sm ${statusFilter === val ? "btn-primary" : ""}`}
+            onClick={() => setStatusFilter(val)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div
         className="dag-wrap"
         style={{ overflowX: "auto", padding: 12, border: "1px solid var(--border-strong)", borderRadius: "var(--radius-sm)" }}
@@ -144,14 +172,37 @@ export function AgentModelMap({
             fill="var(--ink)"
             opacity={0.65}
           >
-            MODELS ({models.length})
+            MODELS ({visibleModels.length})
           </text>
+
+          {/* Hover preview curve before clicking to re-wire */}
+          {(() => {
+            if (!selectedAgentId || !hoveredModelId) return null;
+            const aIdx = agents.findIndex((a) => a.id === selectedAgentId);
+            const mIdx = visibleModels.findIndex((m) => m.id === hoveredModelId);
+            if (aIdx < 0 || mIdx < 0) return null;
+            const x1 = LEFT_X + CARD_W;
+            const y1 = TOP_PAD + aIdx * (CARD_H + GAP_Y) + CARD_H / 2;
+            const x2 = RIGHT_X;
+            const y2 = TOP_PAD + mIdx * (CARD_H + GAP_Y) + CARD_H / 2;
+            return (
+              <path
+                d={`M ${x1} ${y1} C ${x1 + 78} ${y1}, ${x2 - 78} ${y2}, ${x2} ${y2}`}
+                fill="none"
+                stroke="var(--ink)"
+                strokeWidth={2}
+                strokeDasharray="6 4"
+                opacity={0.75}
+                className="dag-edge-active"
+              />
+            );
+          })()}
 
           {/* Curved connection lines */}
           {agents.map((ag, aIdx) => {
             const targetModel = resolveModelForAgent(ag);
             if (!targetModel) return null;
-            const mIdx = models.findIndex((m) => m.id === targetModel.id);
+            const mIdx = visibleModels.findIndex((m) => m.id === targetModel.id);
             if (mIdx < 0) return null;
             const x1 = LEFT_X + CARD_W;
             const y1 = TOP_PAD + aIdx * (CARD_H + GAP_Y) + CARD_H / 2;
@@ -238,7 +289,7 @@ export function AgentModelMap({
           })}
 
           {/* Model Nodes */}
-          {models.map((m, idx) => {
+          {visibleModels.map((m, idx) => {
             const y = TOP_PAD + idx * (CARD_H + GAP_Y);
             const selAgent = agents.find((a) => a.id === selectedAgentId);
             const isMappedToSel = selAgent && resolveModelForAgent(selAgent)?.id === m.id;
@@ -251,6 +302,8 @@ export function AgentModelMap({
                 tabIndex={0}
                 aria-label={`Connect selected agent to ${m.name}`}
                 style={{ cursor: selectedAgentId ? "pointer" : "default", outline: "none", opacity: savingId === m.id ? 0.6 : 1 }}
+                onMouseEnter={() => setHoveredModelId(m.id)}
+                onMouseLeave={() => setHoveredModelId((prev) => (prev === m.id ? null : prev))}
                 onClick={() => void handleModelClick(m)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {

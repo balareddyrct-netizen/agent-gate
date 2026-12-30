@@ -9,7 +9,10 @@ import {
   Globe,
   HelpCircle,
   History,
+  Keyboard,
   Lock,
+  MoreHorizontal,
+  PanelLeft,
   Pencil,
   Play,
   Plus,
@@ -73,6 +76,7 @@ import { LoginPage } from "./components/LoginPage";
 import { PluginsView } from "./components/PluginsView";
 import { ScenarioBuilderModal } from "./components/ScenarioBuilderModal";
 import { SecurityPackView } from "./components/SecurityPackView";
+import { ShortcutsModal } from "./components/ShortcutsModal";
 import { ShowcasePage } from "./components/ShowcasePage";
 import { StatusBadge } from "./components/StatusBadge";
 import {
@@ -136,6 +140,14 @@ export function App() {
   const [accountOpen, setAccountOpen] = useState<boolean>(false);
   const [helpOpen, setHelpOpen] = useState<boolean>(false);
   const [cmdkOpen, setCmdkOpen] = useState<boolean>(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState<boolean>(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState<boolean>(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    if (typeof window === "undefined") return 310;
+    const saved = Number(window.localStorage.getItem("agentgate_sidebar_w") || "310");
+    return Number.isFinite(saved) ? Math.min(420, Math.max(240, saved)) : 310;
+  });
   const [builderOpen, setBuilderOpen] = useState<boolean>(false);
   const [editingScenario, setEditingScenario] = useState<CustomScenarioRecord | null>(null);
   const [builderInitialYaml, setBuilderInitialYaml] = useState<string>("");
@@ -170,9 +182,24 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.tagName === "SELECT" ||
+        target?.isContentEditable;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdkOpen((open) => !open);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
+      } else if (e.key === "?" && !typing && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        setShortcutsOpen((open) => !open);
+      } else if (e.key === "Escape") {
+        setMoreMenuOpen(false);
+        setShortcutsOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -588,7 +615,16 @@ export function App() {
 
   return (
     <ErrorBoundary>
-      <div className="app-shell" data-mode={appMode}>
+      <div
+        className="app-shell"
+        data-mode={appMode}
+        data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}
+        style={
+          appMode === "test" && !sidebarCollapsed
+            ? { gridTemplateColumns: `${sidebarWidth}px minmax(0, 1fr)` }
+            : undefined
+        }
+      >
         <header className="top-bar">
           <div className="top-bar-group">
             <div className="brand">
@@ -693,24 +729,17 @@ export function App() {
               <HelpCircle size={13} aria-hidden="true" />
               <span>Ask AI</span>
             </button>
-            <button
-              type="button"
-              className="btn btn-rail btn-icon"
-              onClick={() => setImportOpen(true)}
-              aria-label="Import cURL or JSON"
-              title="Import cURL or JSON"
-            >
-              <Upload size={14} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="btn btn-rail btn-icon"
-              onClick={() => navigatePage("showcase")}
-              aria-label="Showcase"
-              title="Showcase Website"
-            >
-              <Globe size={14} aria-hidden="true" />
-            </button>
+            {appMode === "test" ? (
+              <button
+                type="button"
+                className="btn btn-rail btn-icon"
+                onClick={() => setSidebarCollapsed((c) => !c)}
+                aria-label="Toggle sidebar"
+                title="Toggle sidebar (Ctrl+B)"
+              >
+                <PanelLeft size={14} aria-hidden="true" />
+              </button>
+            ) : null}
             <button
               type="button"
               className="btn btn-rail btn-icon"
@@ -720,6 +749,55 @@ export function App() {
             >
               <Contrast size={14} aria-hidden="true" />
             </button>
+            <div className="topbar-menu-wrap">
+              <button
+                type="button"
+                className="btn btn-rail btn-icon"
+                aria-label="More utilities"
+                aria-expanded={moreMenuOpen}
+                title="More utilities"
+                onClick={() => setMoreMenuOpen((o) => !o)}
+              >
+                <MoreHorizontal size={14} aria-hidden="true" />
+              </button>
+              {moreMenuOpen ? (
+                <div className="topbar-menu-popover" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="topbar-menu-item"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setImportOpen(true);
+                    }}
+                  >
+                    <Upload size={14} /> <span>Import cURL / JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="topbar-menu-item"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      navigatePage("showcase");
+                    }}
+                  >
+                    <Globe size={14} /> <span>Showcase Website</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="topbar-menu-item"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setShortcutsOpen(true);
+                    }}
+                  >
+                    <Keyboard size={14} /> <span>Keyboard Shortcuts (?)</span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
             <button
               type="button"
               className="btn btn-rail btn-sm"
@@ -741,6 +819,32 @@ export function App() {
         </header>
 
         <aside className="sidebar-rail" aria-label="Scenario navigation and runner settings">
+          <div
+            className="sidebar-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            onMouseDown={(downEvt) => {
+              downEvt.preventDefault();
+              const startX = downEvt.clientX;
+              const startW = sidebarWidth;
+              const onMove = (moveEvt: MouseEvent) => {
+                const next = Math.min(420, Math.max(240, startW + (moveEvt.clientX - startX)));
+                setSidebarWidth(next);
+                try {
+                  window.localStorage.setItem("agentgate_sidebar_w", String(next));
+                } catch {
+                  // Ignore storage errors
+                }
+              };
+              const onUp = () => {
+                window.removeEventListener("mousemove", onMove);
+                window.removeEventListener("mouseup", onUp);
+              };
+              window.addEventListener("mousemove", onMove);
+              window.addEventListener("mouseup", onUp);
+            }}
+          />
           <section className="rail-control-box" aria-label="Run configuration">
             <h2 className="rail-section-title" style={{ marginBottom: 0 }}>
               Execution Controls
@@ -1300,13 +1404,41 @@ export function App() {
                       />
                       <AssertionsView scenario={activeScenarioReport} />
                     </div>
+                  ) : !workspace && !authNeeded && !errorMsg ? (
+                    <div style={{ display: "grid", gap: 10 }} aria-busy="true">
+                      <div className="skeleton" style={{ blockSize: 28 }} />
+                      <div className="skeleton" style={{ blockSize: 28 }} />
+                      <div className="skeleton" style={{ blockSize: 28 }} />
+                    </div>
                   ) : (
                     <div className="empty-state">
                       <strong>No scenario execution yet</strong>
                       <span className="panel-desc">
-                        Click Run All Scenarios or Run Selected Scenario to evaluate assertions and inspect
-                        step-level evidence.
+                        Run your existing suite or generate a schema-validated scenario with AI.
                       </span>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={isRunning || !workspace?.scenarios.length}
+                          onClick={() => handleRun()}
+                        >
+                          <Play size={13} aria-hidden="true" />
+                          <span>Run Demo Scenarios</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setEditingScenario(null);
+                            setBuilderInitialYaml("");
+                            setBuilderOpen(true);
+                          }}
+                        >
+                          <Plus size={13} aria-hidden="true" />
+                          <span>New Scenario (AI)</span>
+                        </button>
+                      </div>
                     </div>
                   )
                 ) : null}
@@ -1496,6 +1628,7 @@ export function App() {
           }}
         />
         <HelpDrawer open={helpOpen} onClose={() => setHelpOpen(false)} />
+        <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         <ScenarioBuilderModal
           open={builderOpen}
           editingRecord={editingScenario}

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type {
   AgentDefinition,
   ModelConnection,
@@ -12,6 +12,7 @@ interface WorkflowGraphProps {
   agents?: AgentDefinition[];
   models?: ModelConnection[];
   activeNodeIds?: Set<string>;
+  onSelectNode?: (node: WorkflowNode) => void;
 }
 
 interface PositionedNode {
@@ -102,7 +103,9 @@ export function WorkflowGraph({
   agents = [],
   models = [],
   activeNodeIds,
+  onSelectNode,
 }: WorkflowGraphProps) {
+  const [zoom, setZoom] = useState(1);
   const { positioned, width, height } = useMemo(
     () => computeDagLayout(workflow.nodes, workflow.edges, workflow.entry_node_id),
     [workflow.nodes, workflow.edges, workflow.entry_node_id]
@@ -140,8 +143,8 @@ export function WorkflowGraph({
         ) : null}
       </div>
       <svg
-        width={width}
-        height={height}
+        width={Math.round(width * zoom)}
+        height={Math.round(height * zoom)}
         viewBox={`0 0 ${width} ${height}`}
         className="dag-svg"
         role="img"
@@ -192,6 +195,11 @@ export function WorkflowGraph({
                 stroke={strokeColor}
                 strokeWidth={isMatch || isFallback ? 2 : 1.5}
                 strokeDasharray={isFallback ? "5 4" : undefined}
+                className={
+                  activeNodeIds?.has(edge.source) && activeNodeIds?.has(edge.target)
+                    ? "dag-edge-active"
+                    : undefined
+                }
                 markerEnd="url(#dag-arrow)"
               />
               {edge.label ? (
@@ -230,7 +238,21 @@ export function WorkflowGraph({
           const stroke = isActive ? "var(--status-pass)" : "var(--border-strong)";
 
           return (
-            <g key={node.id} transform={`translate(${x}, ${y})`} tabIndex={0} aria-label={`${node.kind}: ${node.label}`}>
+            <g
+              key={node.id}
+              transform={`translate(${x}, ${y})`}
+              tabIndex={0}
+              role={onSelectNode ? "button" : undefined}
+              style={onSelectNode ? { cursor: "pointer" } : undefined}
+              aria-label={`${node.kind}: ${node.label}`}
+              onClick={() => onSelectNode?.(node)}
+              onKeyDown={(e) => {
+                if (onSelectNode && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  onSelectNode(node);
+                }
+              }}
+            >
               <title>{node.label}</title>
               <rect
                 width={NODE_W}
@@ -278,6 +300,37 @@ export function WorkflowGraph({
           );
         })}
       </svg>
+      <div className="canvas-zoom-bar" role="group" aria-label="Canvas zoom controls">
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{ padding: "2px 7px" }}
+          aria-label="Zoom out"
+          onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
+        >
+          −
+        </button>
+        <span className="mono" style={{ fontSize: 10.5, minWidth: 36, textAlign: "center" }}>
+          {Math.round(zoom * 100)}%
+        </span>
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{ padding: "2px 7px" }}
+          aria-label="Zoom in"
+          onClick={() => setZoom((z) => Math.min(1.8, Number((z + 0.15).toFixed(2))))}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{ padding: "2px 7px" }}
+          onClick={() => setZoom(1)}
+        >
+          Fit
+        </button>
+      </div>
     </div>
   );
 }

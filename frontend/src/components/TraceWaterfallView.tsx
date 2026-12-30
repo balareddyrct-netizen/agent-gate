@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Snowflake } from "lucide-react";
+import { Check, Copy, Snowflake, X } from "lucide-react";
 import { freezeTrace } from "../api/client";
 import type { ModelCallStep, ScenarioReport, ToolCallStep } from "../types/agentgate";
 import { StatusBadge } from "./StatusBadge";
+
+type StepFilter = "all" | "llm" | "tool" | "injected" | "error";
 
 interface TraceWaterfallViewProps {
   scenario: ScenarioReport;
@@ -13,6 +15,9 @@ export function TraceWaterfallView({ scenario, onSaveAsScenario }: TraceWaterfal
   const [selectedRunIndex, setSelectedRunIndex] = useState<number>(
     scenario.runs[0]?.run_index ?? 0
   );
+  const [stepFilter, setStepFilter] = useState<StepFilter>("all");
+  const [selectedStepIdx, setSelectedStepIdx] = useState<number | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [frozenYaml, setFrozenYaml] = useState<string>("");
   const [freezing, setFreezing] = useState<boolean>(false);
   const [copiedFrozen, setCopiedFrozen] = useState<boolean>(false);
@@ -20,6 +25,7 @@ export function TraceWaterfallView({ scenario, onSaveAsScenario }: TraceWaterfal
   useEffect(() => {
     const firstFailed = scenario.runs.find((r) => !r.passed);
     setSelectedRunIndex((firstFailed ?? scenario.runs[0])?.run_index ?? 0);
+    setSelectedStepIdx(null);
   }, [scenario]);
 
   if (scenario.runs.length === 0) {
@@ -33,10 +39,25 @@ export function TraceWaterfallView({ scenario, onSaveAsScenario }: TraceWaterfal
   const activeRun =
     scenario.runs.find((r) => r.run_index === selectedRunIndex) ?? scenario.runs[0];
   const trace = activeRun.trace;
-  const maxStepDuration = Math.max(
+  const maxStepEnd = Math.max(
     1,
-    ...trace.steps.map((s) => Math.max(s.duration_ms, 0.1))
+    trace.duration_ms,
+    ...trace.steps.map((s) => s.timestamp_ms + Math.max(s.duration_ms, 0.1))
   );
+  const filteredSteps = trace.steps.filter((s) => {
+    if (stepFilter === "llm") return s.kind === "llm_call";
+    if (stepFilter === "tool") return s.kind === "tool_call";
+    if (stepFilter === "injected") return s.kind === "tool_call" && s.injected;
+    if (stepFilter === "error") return s.kind === "tool_call" && Boolean(s.error);
+    return true;
+  });
+  const inspectedStep =
+    selectedStepIdx !== null
+      ? trace.steps.find((s) => s.step_index === selectedStepIdx) ?? null
+      : null;
+  const inspectedSpan = inspectedStep
+    ? trace.otel_spans.find((sp) => sp.span_id === inspectedStep.span_id) ?? null
+    : null;
   const totalTokens = trace.steps.reduce(
     (acc, s) =>
       s.kind === "llm_call"
@@ -167,15 +188,68 @@ export function TraceWaterfallView({ scenario, onSaveAsScenario }: TraceWaterfal
         </div>
       ) : null}
 
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} role="group" aria-label="Filter trace steps">
+        {(["all", "llm", "tool", "injected", "error"] as StepFilter[]).map((f) => (
+          <button
+            key={f}
+            type="button"
+            className={`btn btn-sm ${stepFilter === f ? "btn-primary" : ""}`}
+            onClick={() => setStepFilter(f)}
+          >
+            <span>{f.toUpperCase()}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="waterfall-list">
-        {trace.steps.map((step) => {
-          const widthPct = Math.max(4, Math.round((step.duration_ms / maxStepDuration) * 100));
+        <div className="gantt-ruler mono" aria-hidden="true">
+          <span>STEP</span>
+          <span>SPAN</span>
+          <span style={{ display: "flex", justifyContent: "space-between" }}>
+            <span>0ms</span>
+            <span>{(maxStepEnd / 2).toFixed(1)}ms</span>
+            <span>{maxStepEnd.toFixed(1)}ms</span>
+          </span>
+          <span style={{ textAlign: "end" }}>DUR</span>
+        </div>
+        {filteredSteps.map((step) => {
+          const offsetPct = Math.min(95, Math.max(0, (step.timestamp_ms / maxStepEnd) * 100));
+          const widthPct = Math.max(
+            3,
+            Math.min(100 - offsetPct, (Math.max(step.duration_ms, 0.1) / maxStepEnd) * 100)
+          );
           const isTool = step.kind === "tool_call";
           const llmStep = step as ModelCallStep;
           const toolStep = step as ToolCallStep;
+          const isSelected = selectedStepIdx === step.step_index;
+          const barClass =
+            isTool && toolStep.error
+              ? "is-error"
+              : isTool && toolStep.injected
+                ? "is-injected"
+                : isTool
+                  ? "is-tool"
+                  : "";
 
           return (
-            <div key={step.step_index} className="waterfall-row">
+            <div
+              key={step.step_index}
+              role="button"
+              tabIndex={0}
+              aria-pressed={isSelected}
+              className={`waterfall-row gantt-row ${isSelected ? "is-selected" : ""}`}
+              onClick={() =>
+                setSelectedStepIdx((prev) => (prev === step.step_index ? null : step.step_index))
+              }
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setSelectedStepIdx((prev) =>
+                    prev === step.step_index ? null : step.step_index
+                  );
+                }
+              }}
+            >
               <div className="mono" style={{ fontSize: "12px", fontWeight: 700 }}>
                 #{step.step_index}
               </div>
@@ -195,10 +269,10 @@ export function TraceWaterfallView({ scenario, onSaveAsScenario }: TraceWaterfal
                     : `in: ${llmStep.usage.input_tokens} | out: ${llmStep.usage.output_tokens} | $${llmStep.cost_usd.toFixed(5)}`}
                 </div>
               </div>
-              <div className="waterfall-bar-track" aria-hidden="true">
+              <div className="gantt-bar-track" aria-hidden="true">
                 <div
-                  className={`waterfall-bar-fill ${isTool ? "is-tool" : ""}`}
-                  style={{ width: `${widthPct}%` }}
+                  className={`gantt-bar-fill ${barClass}`}
+                  style={{ left: `${offsetPct}%`, width: `${widthPct}%` }}
                 />
               </div>
               <div className="mono" style={{ fontSize: "12px", textAlign: "end" }}>
@@ -208,6 +282,55 @@ export function TraceWaterfallView({ scenario, onSaveAsScenario }: TraceWaterfal
           );
         })}
       </div>
+
+      {inspectedStep ? (
+        <div className="step-inspector" role="region" aria-label="Selected step inspector">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <strong className="mono" style={{ fontSize: 12.5 }}>
+              STEP #{inspectedStep.step_index} —{" "}
+              {inspectedStep.kind === "tool_call"
+                ? `TOOL: ${inspectedStep.tool_name}`
+                : `LLM: ${inspectedStep.model}`}
+            </strong>
+            <div style={{ display: "flex", gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const text = JSON.stringify(inspectedStep, null, 2);
+                  void navigator.clipboard?.writeText(text);
+                  setCopiedKey("step");
+                  window.setTimeout(() => setCopiedKey(null), 1500);
+                }}
+              >
+                {copiedKey === "step" ? <Check size={12} /> : <Copy size={12} />}
+                <span>{copiedKey === "step" ? "Copied" : "Copy JSON"}</span>
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                aria-label="Close step inspector"
+                onClick={() => setSelectedStepIdx(null)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+          <pre className="code-block" style={{ maxBlockSize: 220 }}>
+            {JSON.stringify(inspectedStep, null, 2)}
+          </pre>
+          {inspectedSpan ? (
+            <>
+              <span className="mono" style={{ fontSize: 11, fontWeight: 700, opacity: 0.72 }}>
+                OTEL SPAN ATTRIBUTES ({inspectedSpan.name})
+              </span>
+              <pre className="code-block" style={{ maxBlockSize: 180 }}>
+                {JSON.stringify(inspectedSpan.attributes, null, 2)}
+              </pre>
+            </>
+          ) : null}
+        </div>
+      ) : null}
 
       {trace.final_output !== null && trace.final_output !== undefined ? (
         <details className="evidence-box" open>

@@ -216,4 +216,36 @@ describe("AgentGate Monochrome React UI", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("supports utilities menu, Ctrl+B sidebar toggle, shortcuts modal, and step inspector", async () => {
+    window.location.hash = "#/app";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify(MOCK_SNAPSHOT), { status: 200 })
+    );
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.getByText("must_call(lookup_order)")).toBeInTheDocument();
+    });
+
+    // Utilities popover opens and lists Keyboard Shortcuts
+    fireEvent.click(screen.getByRole("button", { name: /More utilities/i }));
+    expect(screen.getByRole("menuitem", { name: /Keyboard Shortcuts/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Keyboard Shortcuts/i }));
+    expect(screen.getByRole("dialog", { name: /Keyboard Shortcuts/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Close shortcuts guide/i }));
+
+    // Ctrl+B collapses and restores sidebar
+    const shell = document.querySelector(".app-shell");
+    expect(shell?.getAttribute("data-sidebar-collapsed")).toBe("false");
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    expect(shell?.getAttribute("data-sidebar-collapsed")).toBe("true");
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    expect(shell?.getAttribute("data-sidebar-collapsed")).toBe("false");
+
+    // Trace tab Gantt step click opens inspector with OTel attributes
+    fireEvent.click(screen.getByRole("tab", { name: /Trace & OTel Spans/i }));
+    fireEvent.click(screen.getByRole("button", { name: /lookup_order/i }));
+    expect(screen.getByRole("region", { name: /Selected step inspector/i })).toBeInTheDocument();
+  });
 });
