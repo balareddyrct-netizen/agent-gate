@@ -23,6 +23,8 @@ from agentgate.accounts import (
     create_account_store,
 )
 from agentgate.accounts.api_keys import APIKeyStore
+from agentgate.accounts.audit import AuditLogStore
+from agentgate.accounts.retention import RetentionPolicyStore
 from agentgate.accounts.security import is_production_env
 from agentgate.builder import (
     BUILTIN_STUDIO_TOOLS,
@@ -32,6 +34,7 @@ from agentgate.builder import (
 )
 from agentgate.datasets import DatasetStore
 from agentgate.errors import ConfigError
+from agentgate.reports.alerts import AlertRuleStore
 from agentgate.runner import RunHistoryStore, SuiteReport, run_suite, save_baseline
 from agentgate.runner.baseline import compare_with_baseline
 from agentgate.runner.executor import run_scenario
@@ -118,6 +121,9 @@ class UIState:
         self._custom_scenarios = CustomScenarioStore(hist_path.parent / "custom_scenarios")
         self._datasets = DatasetStore(hist_path.parent / "datasets")
         self._api_keys = APIKeyStore(hist_path.parent / "accounts" / "api_keys.json")
+        self._audit = AuditLogStore(hist_path.parent / "audit" / "events.jsonl")
+        self._retention = RetentionPolicyStore(hist_path.parent / "accounts" / "retention.json")
+        self._alerts = AlertRuleStore(hist_path.parent / "accounts" / "alert_rules.json")
         self._accounts = create_account_store(hist_path.parent / "accounts")
         self._rate_limiter = RateLimiter()
         self._otp = OtpManager()
@@ -333,6 +339,8 @@ class UIState:
         if getattr(self._accounts, "backend_name", "") == "postgres":
             with contextlib.suppress(Exception):
                 self._accounts.save_run_history(summary, report.model_dump(mode="json"))
+        with contextlib.suppress(Exception):
+            self._alerts.evaluate(report)
 
     def list_history(self) -> list[dict[str, Any]]:
         """List stored run history summaries (Postgres when enabled, else local disk)."""

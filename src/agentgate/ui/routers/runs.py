@@ -74,4 +74,29 @@ def build_runs_router(state: UIState) -> APIRouter:
             return denied
         return state.load_history_run(run_id)
 
+    @router.get("/api/alerts/rules", response_model=None)
+    def list_alert_rules(request: Request) -> JSONResponse | dict[str, object]:
+        denied = require_auth(request, state)
+        if denied is not None:
+            return denied
+        return {"rules": state._alerts.list_rules()}
+
+    @router.post("/api/alerts/rules", response_model=None)
+    async def save_alert_rule(request: Request) -> JSONResponse | dict[str, object]:
+        denied = require_auth(request, state)
+        if denied is not None:
+            return denied
+        payload = await read_json_object(request)
+        rule = state._alerts.save_rule(payload)
+        state._audit.record(action="alert_rule.saved", target=rule.id, metadata={"name": rule.name})
+        return dict(rule.model_dump(mode="json"))
+
+    @router.delete("/api/alerts/rules/{rule_id}", response_model=None)
+    def delete_alert_rule(rule_id: str, request: Request) -> JSONResponse:
+        denied = require_auth(request, state)
+        if denied is not None:
+            return denied
+        deleted = state._alerts.delete_rule(rule_id)
+        return JSONResponse(status_code=200 if deleted else 404, content={"deleted": deleted})
+
     return router

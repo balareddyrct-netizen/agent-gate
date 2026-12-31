@@ -5,7 +5,14 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
-from agentgate.accounts.oidc import is_oidc_configured
+from agentgate.accounts.oidc import (
+    build_oidc_authorize_url,
+    consume_oidc_state,
+    discover_oidc_metadata,
+    exchange_oidc_code,
+    is_oidc_configured,
+    issue_oidc_state,
+)
 from agentgate.ui.middleware import client_ip, read_json_object, require_auth
 from agentgate.ui.state import UIState
 
@@ -22,6 +29,40 @@ def build_auth_router(state: UIState) -> APIRouter:
     @router.get("/api/auth/oidc/status")
     def oidc_status() -> dict[str, object]:
         return {"configured": is_oidc_configured()}
+
+    @router.get("/api/auth/oidc/start")
+    def oidc_start(request: Request) -> dict[str, object]:
+        discovery = discover_oidc_metadata()
+        proto = request.headers.get("x-forwarded-proto", "http")
+        host_hdr = request.headers.get("host", "127.0.0.1:8420")
+        redirect_uri = f"{proto}://{host_hdr}/api/auth/oidc/callback"
+        csrf_state = issue_oidc_state()
+        url = build_oidc_authorize_url(
+            discovery=discovery, redirect_uri=redirect_uri, state=csrf_state
+        )
+        return {"url": url, "state": csrf_state}
+
+    @router.get("/api/auth/oidc/callback")
+    def oidc_callback(request: Request, code: str = "", state_tok: str = "") -> Response:
+        csrf_state = state_tok or request.query_params.get("state", "")
+        if not consume_oidc_state(csrf_state):
+            return JSONResponse(status_code=400, content={"error": "Invalid or expired OIDC state"})
+        discovery = discover_oidc_metadata()
+        proto = request.headers.get("x-forwarded-proto", "http")
+        host_hdr = request.headers.get("host", "127.0.0.1:8420")
+        redirect_uri = f"{proto}://{host_hdr}/api/auth/oidc/callback"
+        profile = exchange_oidc_code(discovery=discovery, code=code, redirect_uri=redirect_uri)
+        session = state._accounts.login_or_create_external(
+            provider="oidc_sso",
+            email=profile["email"],
+            name=profile["name"],
+        )
+        state._audit.record(
+            action="auth.oidc_login",
+            actor_id=str(session["user"]["id"]),
+            target=profile["email"],
+        )
+        return RedirectResponse(url=f"/#/app?session={session['token']}", status_code=302)
 
     @router.get("/api/auth/oauth/{provider}/start")
     def oauth_start(provider: str, request: Request) -> dict[str, object]:
