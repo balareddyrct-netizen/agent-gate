@@ -70,6 +70,7 @@ class Trace(BaseModel):
     final_output: Any = None
     error: str | None = None
     otel_spans: list[dict[str, Any]] = Field(default_factory=list)
+    conversation_turns: list[dict[str, Any]] = Field(default_factory=list)
 
     @property
     def tool_calls(self) -> list[ToolCallStep]:

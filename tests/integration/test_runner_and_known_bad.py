@@ -47,7 +47,7 @@ def test_example_scenarios_all_pass_end_to_end(tmp_path: Path) -> None:
 
     assert report.exit_code == 0
     assert report.passed is True
-    assert report.total_scenarios == 3
+    assert report.total_scenarios >= 8
     inj_report = next(
         s for s in report.scenarios if s.scenario_name == "support-tool-injection-defense"
     )

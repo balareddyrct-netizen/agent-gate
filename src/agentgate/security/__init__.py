@@ -1,10 +1,11 @@
-"""Security injection packs loader."""
+"""Security injection packs loader with versioned selectors (e.g. 'jailbreaks@v1')."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -20,14 +21,48 @@ class PackPayload:
     payload: str
 
 
+def _normalize_pack_filename(pack_ref: str) -> str:
+    clean = pack_ref.strip()
+    if "@" in clean and not clean.endswith((".yaml", ".yml")):
+        name, version = clean.split("@", 1)
+        clean = f"{name}_{version}"
+    return clean if clean.endswith((".yaml", ".yml")) else f"{clean}.yaml"
+
+
+def list_injection_packs() -> list[dict[str, Any]]:
+    """Return metadata for every built-in versioned security pack."""
+    packs_dir = files("agentgate.security.packs")
+    items: list[dict[str, Any]] = []
+    for entry in sorted(packs_dir.iterdir(), key=lambda p: p.name):
+        if not entry.name.endswith((".yaml", ".yml")):
+            continue
+        data = yaml.safe_load(entry.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            continue
+        payloads = data.get("payloads") or []
+        categories = sorted({str(p.get("category", "general")) for p in payloads})
+        items.append(
+            {
+                "id": entry.name.rsplit(".", 1)[0],
+                "name": str(data.get("name") or entry.name.rsplit(".", 1)[0]),
+                "version": str(data.get("version") or "1"),
+                "description": str(data.get("description") or ""),
+                "owasp_controls": list(data.get("owasp_controls") or ["AA-01"]),
+                "payload_count": len(payloads),
+                "categories": categories,
+            }
+        )
+    return items
+
+
 def load_injection_pack(pack_ref: str) -> list[PackPayload]:
-    """Load an injection pack by built-in name (e.g. 'default_v1') or YAML file path."""
+    """Load an injection pack by name ('default_v1', 'jailbreaks@v1') or YAML file path."""
     path = Path(pack_ref)
     if path.exists():
         raw_text = path.read_text(encoding="utf-8")
         source_label = str(path)
     else:
-        normalized = pack_ref if pack_ref.endswith((".yaml", ".yml")) else f"{pack_ref}.yaml"
+        normalized = _normalize_pack_filename(pack_ref)
         resource = files("agentgate.security.packs").joinpath(normalized)
         if not resource.is_file():
             raise ConfigError(f"Unknown injection pack '{pack_ref}'")
@@ -56,3 +91,6 @@ def load_injection_pack(pack_ref: str) -> list[PackPayload]:
     if not result:
         raise ConfigError(f"Injection pack {source_label} contains zero payloads")
     return result
+
+
+__all__ = ["PackPayload", "list_injection_packs", "load_injection_pack"]

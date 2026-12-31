@@ -23,6 +23,16 @@ class ServerEnvironment(BaseModel):
     updated_at: str = ""
 
 
+class WorkspaceMember(BaseModel):
+    """Role assignment linking a user to a workspace."""
+
+    workspace_id: str
+    user_id: str
+    email: str = ""
+    role: str = "editor"
+    invited_at: str = ""
+
+
 class Workspace(BaseModel):
     """Logical workspace owning agents, workflows, and environments."""
 

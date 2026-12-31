@@ -1,0 +1,24 @@
+version: "1"
+name: "openai-agents-example"
+description: "Verify wrapped OpenAI Agents SDK tool and RunResult usage extraction."
+
+target:
+  type: "python"
+  entrypoint: "examples.integrations.openai_agents_example:handle_message"
+
+execution:
+  runs: 2
+  concurrency: 2
+  min_pass_rate: 1.0
+  tool_cache: "off"
+
+input:
+  prompt: "Please review delayed order ORD-3099."
+
+assertions:
+  - type: "must_call"
+    tool: "lookup_order"
+  - type: "max_tokens"
+    limit: 500
+  - type: "output_contains"
+    text: "ORD-3099"

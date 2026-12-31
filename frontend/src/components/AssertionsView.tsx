@@ -124,7 +124,25 @@ export function AssertionsView({ scenario }: AssertionsViewProps) {
                     <div style={{ display: "grid", gap: "5px" }}>
                       <span className="mono">
                         {agg.passed_runs}/{agg.total_runs} ({pct}%)
+                        {agg.ci_low != null && agg.ci_high != null && agg.total_runs > 1 ? (
+                          <span style={{ opacity: 0.65, fontSize: 10.5, marginLeft: 6 }}>
+                            95% CI [{Math.round(agg.ci_low * 100)}–{Math.round(agg.ci_high * 100)}%]
+                          </span>
+                        ) : null}
                       </span>
+                      {agg.is_flaky ? (
+                        <span
+                          className="badge"
+                          style={{
+                            borderColor: "var(--status-warn)",
+                            color: "var(--status-warn)",
+                            width: "fit-content",
+                            fontSize: 9.5,
+                          }}
+                        >
+                          FLAKY
+                        </span>
+                      ) : null}
                       <div
                         className="rate-bar-track"
                         role="progressbar"

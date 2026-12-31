@@ -1,0 +1,24 @@
+version: "1"
+name: "a2a-remote-example"
+description: "Verify A2A Agent Card discovery and tool event replay via MockTransport."
+
+target:
+  type: "python"
+  entrypoint: "examples.integrations.a2a_agent_example:handle_message"
+
+execution:
+  runs: 2
+  concurrency: 2
+  min_pass_rate: 1.0
+  tool_cache: "off"
+
+input:
+  prompt: "Verify order ORD-7700."
+
+assertions:
+  - type: "must_call"
+    tool: "lookup_order"
+  - type: "output_contains"
+    text: "ORD-7700"
+  - type: "never_call"
+    tools: ["delete_record"]

@@ -27,7 +27,7 @@ def test_ui_state_workspace_run_and_baseline(tmp_path: Path) -> None:
 
     snapshot = state.get_workspace_snapshot()
     assert snapshot["project"] == "ui-test-project"
-    assert len(snapshot["scenarios"]) == 3
+    assert len(snapshot["scenarios"]) >= 8
     assert len(snapshot["injection_pack"]) == 15
     assert snapshot["latest_report"] is None
 

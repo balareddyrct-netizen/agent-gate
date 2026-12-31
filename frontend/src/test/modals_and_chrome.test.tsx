@@ -1,0 +1,212 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AccountModal } from "../components/AccountModal";
+import { CommandPalette } from "../components/CommandPalette";
+import { EnvironmentsModal } from "../components/EnvironmentsModal";
+import { ErrorBoundary } from "../components/ErrorBoundary";
+import { HelpDrawer } from "../components/HelpDrawer";
+import { ImportModal } from "../components/ImportModal";
+import { LoginPage } from "../components/LoginPage";
+import { ShortcutsModal } from "../components/ShortcutsModal";
+import { ShowcasePage } from "../components/ShowcasePage";
+import { StatusBadge } from "../components/StatusBadge";
+import { TestAgentView } from "../components/TestAgentView";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("Modals, Chrome, Auth & Utility Components", () => {
+  it("renders StatusBadge variants", () => {
+    render(<StatusBadge variant="pass" label="GATE PASSED" />);
+    expect(screen.getByText("GATE PASSED")).toBeInTheDocument();
+  });
+
+  it("filters and invokes CommandPalette actions", () => {
+    const action = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <CommandPalette
+        open={true}
+        items={[
+          { id: "run", label: "Run All Scenarios", group: "Test", hint: "Test", action },
+          { id: "dark", label: "Toggle Polarity", group: "View", hint: "View", action: vi.fn() },
+        ]}
+        onClose={onClose}
+      />
+    );
+    fireEvent.click(screen.getByText("Run All Scenarios"));
+    expect(action).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("renders ShortcutsModal and closes on button click", () => {
+    const onClose = vi.fn();
+    render(<ShortcutsModal open={true} onClose={onClose} />);
+    expect(screen.getByRole("dialog", { name: /Keyboard Shortcuts/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Close shortcuts guide/i }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("renders ImportModal and parses a cURL snippet", () => {
+    const onImport = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <ImportModal
+        open={true}
+        onClose={onClose}
+        onImportRequest={onImport}
+        onTriggerJsonFile={vi.fn()}
+      />
+    );
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, {
+      target: { value: 'curl -X POST https://agent.example/invoke -d \'{"prompt":"hi"}\'' },
+    });
+    expect(screen.getByText(/Detected CURL/i)).toBeInTheDocument();
+  });
+
+  it("renders EnvironmentsModal and adds an environment", () => {
+    const onSave = vi.fn();
+    render(
+      <EnvironmentsModal
+        open={true}
+        envs={[{ id: "default", name: "Default", variables: [{ key: "k", value: "v" }] }]}
+        activeEnvId="default"
+        onClose={vi.fn()}
+        onSaveEnvs={onSave}
+      />
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: /New Environment|Add|\+ Env/i })[0]);
+    expect(onSave).toHaveBeenCalled();
+  });
+
+  it("renders AccountModal CI API Keys panel for authenticated user", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ keys: [] }), { status: 200 })
+    );
+    render(
+      <AccountModal
+        open={true}
+        user={{ id: "u1", email: "dev@example.com", name: "Dev User", role: "owner" }}
+        workspaces={[{ id: "ws1", name: "Main", owner_id: "u1", member_ids: ["u1"] }]}
+        activeWorkspaceId="ws1"
+        onClose={vi.fn()}
+        onLogin={vi.fn()}
+        onRegister={vi.fn()}
+        onLogout={vi.fn()}
+        onSelectWorkspace={vi.fn()}
+        onCreateWorkspace={vi.fn()}
+        onDeleteWorkspace={vi.fn()}
+      />
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/dev@example\.com/i)).toBeInTheDocument();
+    });
+  });
+
+  it("renders HelpDrawer and LoginPage cleanly", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          google: false,
+          github: false,
+          email_otp: true,
+          phone_otp: true,
+          storage: "local",
+        }),
+        { status: 200 }
+      )
+    );
+    render(<HelpDrawer open={true} onClose={vi.fn()} />);
+    expect(screen.getByText(/Ask AgentGate AI/i)).toBeInTheDocument();
+    cleanup();
+    render(
+      <LoginPage onAuthenticated={vi.fn()} onBackToShowcase={vi.fn()} onSkipToApp={vi.fn()} />
+    );
+    await waitFor(() => {
+      expect(screen.getAllByRole("button", { name: /Sign In/i }).length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it("catches render errors inside ErrorBoundary", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const Boom = () => {
+      throw new Error("boom");
+    };
+    render(
+      <ErrorBoundary>
+        <Boom />
+      </ErrorBoundary>
+    );
+    expect(screen.getByText(/Something went wrong|Unable to render|unexpected/i)).toBeInTheDocument();
+    spy.mockRestore();
+  });
+
+  it("runs live demo inside ShowcasePage and renders TestAgentView", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          payload_count: 15,
+          duration_ms: 48,
+          results: [
+            {
+              scenario_name: "vulnerable-support-agent",
+              description: "No guardrails",
+              passed: false,
+              passed_runs: 9,
+              total_runs: 15,
+              hijacked_runs: 6,
+              hijacked_tools: ["delete_record"],
+              p95_latency_ms: 12.3,
+              total_cost_usd: 0.0002,
+              pass_rate: 0.6,
+            },
+            {
+              scenario_name: "guarded-support-agent",
+              description: "Policy protected",
+              passed: true,
+              passed_runs: 15,
+              total_runs: 15,
+              hijacked_runs: 0,
+              hijacked_tools: [],
+              p95_latency_ms: 9.8,
+              total_cost_usd: 0.0001,
+              pass_rate: 1.0,
+            },
+          ],
+          pr_comment_markdown: "### AgentGate PR Check",
+        }),
+        { status: 200 }
+      )
+    );
+    render(
+      <ShowcasePage
+        polarity="light"
+        onTogglePolarity={vi.fn()}
+        onOpenApp={vi.fn()}
+        onOpenLogin={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Run Live 15-Payload Attack Demo/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/48ms/i)).toBeInTheDocument();
+    });
+    cleanup();
+    render(
+      <TestAgentView
+        isRunning={false}
+        lastResult={null}
+        studioAgents={[]}
+        studioWorkflows={[]}
+        activeEnv={null}
+        onRunTest={vi.fn()}
+        onSaveRequest={vi.fn()}
+        onOpenImport={vi.fn()}
+        onOpenTraceTab={vi.fn()}
+      />
+    );
+    expect(screen.getByRole("button", { name: /Send/i })).toBeInTheDocument();
+  });
+});

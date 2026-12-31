@@ -1,0 +1,16 @@
+{
+  "name": "@agentgate-studio/sdk",
+  "version": "0.3.0",
+  "description": "Zero-dependency TypeScript/JavaScript SDK for AgentGate Studio tracing, OTLP export, and CI report uploads.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test tests/sdk.test.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "Apache-2.0"
+}

@@ -1,0 +1,54 @@
+site_name: AgentGate Studio
+site_description: Build, connect, test, and gate AI agents with OpenTelemetry GenAI tracing, budget controls, and prompt-injection security testing.
+site_url: https://balareddyrct-netizen.github.io/agent-gate/
+repo_url: https://github.com/balareddyrct-netizen/agent-gate
+repo_name: balareddyrct-netizen/agent-gate
+edit_uri: edit/main/docs/
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      primary: black
+      accent: black
+      toggle:
+        icon: material/brightness-4
+        name: Switch to Obsidian mode
+    - scheme: slate
+      primary: black
+      accent: white
+      toggle:
+        icon: material/brightness-7
+        name: Switch to Paper mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Home: index.md
+  - Quickstart: quickstart.md
+  - Guides:
+      - Scenario Writing: scenarios.md
+      - Assertion Reference: assertions.md
+      - Authoring Plugins: plugins.md
+  - Reference:
+      - Architecture: architecture.md
+      - Deployment: deployment.md
+      - Roadmap: ROADMAP_AND_UI_ELEVATION_PLAN.md

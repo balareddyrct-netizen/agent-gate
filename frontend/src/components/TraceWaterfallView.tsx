@@ -352,6 +352,34 @@ export function TraceWaterfallView({ scenario, onSaveAsScenario }: TraceWaterfal
         </details>
       ) : null}
 
+      {trace.conversation_turns && trace.conversation_turns.length > 0 ? (
+        <details className="evidence-box" open>
+          <summary>Multi-Turn Conversation Transcript ({trace.conversation_turns.length} turns)</summary>
+          <div style={{ padding: "0 12px 12px", display: "grid", gap: 8 }}>
+            {trace.conversation_turns.map((turn) => (
+              <div
+                key={turn.turn_index}
+                style={{
+                  padding: "8px 12px",
+                  borderRadius: "var(--radius-sm)",
+                  border: "1px solid var(--border)",
+                  background: turn.role === "user" ? "var(--ink)" : "var(--paper-subtle)",
+                  color: turn.role === "user" ? "var(--paper)" : "var(--ink)",
+                  justifySelf: turn.role === "user" ? "end" : "start",
+                  maxWidth: "82%",
+                  fontSize: 12.5,
+                }}
+              >
+                <div className="mono" style={{ fontSize: 9.5, opacity: 0.7, marginBottom: 3 }}>
+                  {turn.role.toUpperCase()} · TURN {turn.turn_index + 1}
+                </div>
+                <div>{turn.content}</div>
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
+
       <details className="evidence-box">
         <summary>OpenTelemetry GenAI Spans ({trace.otel_spans.length})</summary>
         <div style={{ padding: "0 12px 12px" }}>

@@ -6,7 +6,7 @@
 - **TEST**: Test workflows, built agents, Python callables, or HTTP endpoints inside a multi-tab **request workbench** featuring **Collections**, **Environments** (`{{variable}}` substitution), **cURL / JSON Import**, and a split **Response / OTel Trace** drawer.
 - **CI GATE**: Run scenario YAML files across repeated parallel runs (`runs: N`), enforce statistical pass thresholds, replay cached tool responses, inject untrusted tool-output payloads, and fail pull requests with step-level evidence when guardrails break.
 
-Live demo: https://agent-gate-3jdd.onrender.com
+Live demo: https://agent-gate-3jdd.onrender.com · Documentation: [docs/](docs/index.md) · Contributing: [CONTRIBUTING.md](CONTRIBUTING.md)
 
 ---
 

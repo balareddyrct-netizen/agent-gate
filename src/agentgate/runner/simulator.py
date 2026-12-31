@@ -125,4 +125,10 @@ def run_simulated_conversation(
             break
         transcript.append({"role": "user", "content": next_msg})
 
+    # Stash conversation transcript on collector metadata so Trace persists every turn.
+    if hasattr(ctx, "metadata") and isinstance(ctx.metadata, dict):
+        ctx.metadata["conversation_turns"] = [
+            {"turn_index": i, "role": m["role"], "content": m["content"]}
+            for i, m in enumerate(transcript)
+        ]
     return last_output

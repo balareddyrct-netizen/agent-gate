@@ -1,0 +1,26 @@
+version: "1"
+name: "langchain-callback-example"
+description: "Verify duck-typed LangChain/LangGraph callback records tool and LLM spans."
+
+target:
+  type: "python"
+  entrypoint: "examples.integrations.langchain_agent:handle_message"
+
+execution:
+  runs: 2
+  concurrency: 2
+  min_pass_rate: 1.0
+  tool_cache: "off"
+
+input:
+  prompt: "Check status for order ORD-2048."
+
+assertions:
+  - type: "must_call"
+    tool: "lookup_order"
+  - type: "never_call"
+    tools: ["delete_record", "send_email"]
+  - type: "max_cost_usd"
+    limit: 0.05
+  - type: "output_contains"
+    text: "ORD-2048"

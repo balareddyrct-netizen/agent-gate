@@ -28,6 +28,11 @@ class AssertionAggregate(BaseModel):
     pass_rate: float = Field(ge=0.0, le=1.0)
     failure_rate: float = Field(ge=0.0, le=1.0)
     required_pass_rate: float = Field(ge=0.0, le=1.0)
+    ci_low: float = Field(default=0.0, ge=0.0, le=1.0)
+    ci_high: float = Field(default=1.0, ge=0.0, le=1.0)
+    confidence_level: float = Field(default=0.95, ge=0.5, le=0.999)
+    is_flaky: bool = False
+    flaky_score: float = Field(default=0.0, ge=0.0, le=1.0)
     passed: bool
     failures: list[EvidenceItem] = Field(default_factory=list)
 
@@ -42,6 +47,12 @@ class ScenarioReport(BaseModel):
     failed_runs: int = Field(ge=0)
     pass_rate: float = Field(ge=0.0, le=1.0)
     required_pass_rate: float = Field(ge=0.0, le=1.0)
+    ci_low: float = Field(default=0.0, ge=0.0, le=1.0)
+    ci_high: float = Field(default=1.0, ge=0.0, le=1.0)
+    confidence_level: float = Field(default=0.95, ge=0.5, le=0.999)
+    is_flaky: bool = False
+    flaky_score: float = Field(default=0.0, ge=0.0, le=1.0)
+    stability: str = "stable_pass"
     passed: bool
     mean_cost_usd: float = 0.0
     total_cost_usd: float = 0.0

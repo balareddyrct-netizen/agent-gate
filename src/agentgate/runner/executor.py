@@ -251,6 +251,10 @@ def _aggregate_assertions(
             if not res.passed:
                 failures.extend(res.evidence)
 
+        from agentgate.runner.stats import classify_stability, wilson_ci
+
+        ci_low, ci_high = wilson_ci(passed_count, total)
+        _, is_flaky, flaky_score = classify_stability(passed_count, total)
         aggregates.append(
             AssertionAggregate(
                 assertion_type=assertion_type,
@@ -261,6 +265,11 @@ def _aggregate_assertions(
                 pass_rate=pass_rate,
                 failure_rate=failure_rate,
                 required_pass_rate=required,
+                ci_low=ci_low,
+                ci_high=ci_high,
+                confidence_level=0.95,
+                is_flaky=is_flaky,
+                flaky_score=flaky_score,
                 passed=pass_rate >= required,
                 failures=failures,
             )
@@ -401,6 +410,10 @@ def run_scenario(
         agg.passed for agg in assertion_aggs
     )
 
+    from agentgate.runner.stats import classify_stability, wilson_ci
+
+    sc_ci_low, sc_ci_high = wilson_ci(passed_runs, total_runs)
+    sc_stability, sc_is_flaky, sc_flaky_score = classify_stability(passed_runs, total_runs)
     return ScenarioReport(
         scenario_name=scenario.name,
         description=scenario.description,
@@ -409,6 +422,12 @@ def run_scenario(
         failed_runs=failed_runs,
         pass_rate=pass_rate,
         required_pass_rate=scenario.execution.min_pass_rate,
+        ci_low=sc_ci_low,
+        ci_high=sc_ci_high,
+        confidence_level=0.95,
+        is_flaky=sc_is_flaky,
+        flaky_score=sc_flaky_score,
+        stability=sc_stability,
         passed=scenario_passed,
         mean_cost_usd=round(sum(costs) / total_runs, 8),
         total_cost_usd=round(sum(costs), 8),

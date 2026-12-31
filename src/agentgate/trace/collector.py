@@ -96,6 +96,7 @@ class AgentGateContext:
         self._started_at = datetime.now(UTC).isoformat()
         self._steps: list[TraceStep] = []
         self._lock = threading.Lock()
+        self.metadata: dict[str, Any] = {}
 
     def _elapsed_ms(self) -> float:
         return round((time.perf_counter() - self._start_perf) * 1000.0, 3)
@@ -280,6 +281,7 @@ class AgentGateContext:
             final_output=safe_output,
             error=safe_error,
             otel_spans=spans,
+            conversation_turns=list(self.metadata.get("conversation_turns") or []),
         )
 
 

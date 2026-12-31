@@ -60,6 +60,7 @@ export interface Trace {
   final_output: unknown;
   error?: string | null;
   otel_spans: OTelSpan[];
+  conversation_turns?: { turn_index: number; role: string; content: string }[];
 }
 
 export interface EvidenceItem {
@@ -99,6 +100,11 @@ export interface AssertionAggregate {
   pass_rate: number;
   failure_rate: number;
   required_pass_rate: number;
+  ci_low?: number;
+  ci_high?: number;
+  confidence_level?: number;
+  is_flaky?: boolean;
+  flaky_score?: number;
   passed: boolean;
   failures: EvidenceItem[];
 }
@@ -111,6 +117,11 @@ export interface ScenarioReport {
   failed_runs: number;
   pass_rate: number;
   required_pass_rate: number;
+  ci_low?: number;
+  ci_high?: number;
+  is_flaky?: boolean;
+  flaky_score?: number;
+  stability?: string;
   passed: boolean;
   mean_cost_usd: number;
   total_cost_usd: number;
@@ -197,6 +208,10 @@ export interface HistoryEntry {
   failed_scenarios: number;
   total_runs: number;
   total_cost_usd: number;
+  p95_latency_ms?: number;
+  git_sha?: string | null;
+  git_branch?: string | null;
+  pr_number?: number | null;
 }
 
 export type AgentProvider =

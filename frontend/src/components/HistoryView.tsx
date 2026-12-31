@@ -40,7 +40,9 @@ export function HistoryView({ entries, loadingRunId, onLoadRun }: HistoryViewPro
     e.total_scenarios > 0 ? Math.round((e.passed_scenarios / e.total_scenarios) * 100) : 0
   );
   const costs = ordered.map((e) => e.total_cost_usd);
+  const latencies = ordered.map((e) => e.p95_latency_ms ?? 0);
   const latestPass = passRates[passRates.length - 1] ?? 0;
+  const latestLat = latencies[latencies.length - 1] ?? 0;
   const totalSpend = entries.reduce((acc, e) => acc + e.total_cost_usd, 0);
 
   return (
@@ -104,6 +106,34 @@ export function HistoryView({ entries, loadingRunId, onLoadRun }: HistoryViewPro
             </svg>
           </div>
         </div>
+        <div
+          style={{
+            border: "1px solid var(--border)",
+            borderRadius: "var(--radius-sm)",
+            padding: 12,
+            background: "var(--paper-subtle)",
+            display: "grid",
+            gap: 6,
+          }}
+        >
+          <span className="mono" style={{ fontSize: 11, fontWeight: 700, opacity: 0.72 }}>
+            P95 LATENCY TREND (MS)
+          </span>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <strong className="mono" style={{ fontSize: 20 }}>
+              {latestLat.toFixed(0)}ms
+            </strong>
+            <svg width="120" height="32" viewBox="0 0 120 32" aria-label="Latency sparkline">
+              <polyline
+                fill="none"
+                stroke="var(--ink)"
+                strokeWidth="2"
+                strokeDasharray="3 2"
+                points={buildSparklinePoints(latencies, 116, 30)}
+              />
+            </svg>
+          </div>
+        </div>
       </div>
 
       <div className="data-table-wrap">
@@ -111,6 +141,7 @@ export function HistoryView({ entries, loadingRunId, onLoadRun }: HistoryViewPro
           <thead>
             <tr>
               <th scope="col">Timestamp</th>
+              <th scope="col">Commit / PR</th>
               <th scope="col">Scenarios</th>
               <th scope="col">Total Runs</th>
               <th scope="col">Total Cost</th>
@@ -122,6 +153,17 @@ export function HistoryView({ entries, loadingRunId, onLoadRun }: HistoryViewPro
             {entries.map((entry) => (
               <tr key={entry.run_id}>
                 <td className="mono">{entry.generated_at}</td>
+                <td className="mono" style={{ fontSize: 11 }}>
+                  {entry.git_branch || entry.git_sha || entry.pr_number ? (
+                    <span>
+                      {entry.git_branch ?? ""}
+                      {entry.git_sha ? ` @${entry.git_sha.slice(0, 7)}` : ""}
+                      {entry.pr_number ? ` #${entry.pr_number}` : ""}
+                    </span>
+                  ) : (
+                    <span style={{ opacity: 0.55 }}>&mdash;</span>
+                  )}
+                </td>
                 <td className="mono">
                   {entry.passed_scenarios}/{entry.total_scenarios}
                 </td>
