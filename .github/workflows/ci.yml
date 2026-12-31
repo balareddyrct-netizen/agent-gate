@@ -67,7 +67,9 @@ jobs:
 
       - name: Dependency security audit (pip-audit)
         if: matrix.python-version == '3.11'
-        run: uv run --with pip-audit pip-audit --strict --skip-editable
+        run: |
+          uv export --no-emit-project --no-dev --no-hashes --frozen -o /tmp/requirements-audit.txt
+          uv run --with pip-audit pip-audit -r /tmp/requirements-audit.txt --strict
 
       - name: Run unit and integration tests with coverage gate
         run: uv run pytest --cov=agentgate --cov-report=term-missing --cov-report=xml --cov-fail-under=70
