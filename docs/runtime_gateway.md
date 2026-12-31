@@ -5,7 +5,7 @@ AgentGate Studio enforces the same scenario YAML policies in production that it 
 ## Start the Policy Gateway Sidecar
 
 ```bash
-agentgate gateway --policy examples/scenarios/01_support_refund.yaml --host 127.0.0.1 --port 8430
+agentgate gateway --policy examples/scenarios/01_refund_policy.yaml --host 127.0.0.1 --port 8430
 ```
 
 Endpoints exposed by the sidecar:
