@@ -30,6 +30,7 @@ from agentgate.builder import (
     StudioStore,
     StudioWorkflowAdapter,
 )
+from agentgate.datasets import DatasetStore
 from agentgate.errors import ConfigError
 from agentgate.runner import RunHistoryStore, SuiteReport, run_suite, save_baseline
 from agentgate.runner.baseline import compare_with_baseline
@@ -115,6 +116,7 @@ class UIState:
         self._history = RunHistoryStore(hist_path)
         self._studio = StudioStore(hist_path.parent / "studio", seed_defaults=True)
         self._custom_scenarios = CustomScenarioStore(hist_path.parent / "custom_scenarios")
+        self._datasets = DatasetStore(hist_path.parent / "datasets")
         self._api_keys = APIKeyStore(hist_path.parent / "accounts" / "api_keys.json")
         self._accounts = create_account_store(hist_path.parent / "accounts")
         self._rate_limiter = RateLimiter()

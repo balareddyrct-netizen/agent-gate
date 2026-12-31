@@ -90,4 +90,12 @@ CREATE TABLE IF NOT EXISTS ag_studio_models (
     payload TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS ag_datasets (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL DEFAULT 'global',
+    version INTEGER NOT NULL DEFAULT 1,
+    payload TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """

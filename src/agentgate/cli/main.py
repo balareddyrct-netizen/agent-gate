@@ -5,6 +5,7 @@ from __future__ import annotations
 import click
 
 from agentgate import __version__
+from agentgate.cli.commands.gateway_cmd import gateway_cmd
 from agentgate.cli.commands.init_run import (
     init_cmd,
     list_assertions_cmd,
@@ -39,6 +40,7 @@ cli.add_command(compliance_cmd)
 cli.add_command(mcp_serve_cmd)
 cli.add_command(matrix_cmd)
 cli.add_command(import_trace_cmd)
+cli.add_command(gateway_cmd)
 
 
 if __name__ == "__main__":

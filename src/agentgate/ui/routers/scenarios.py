@@ -112,4 +112,23 @@ def build_scenarios_router(state: UIState) -> APIRouter:
             )
         )
 
+    @router.post("/api/trace/import/remote", response_model=None)
+    async def import_remote(request: Request) -> JSONResponse | dict[str, object]:
+        from agentgate.replay.connectors import import_remote_trace
+
+        denied = require_auth(request, state)
+        if denied is not None:
+            return denied
+        payload = await read_json_object(request)
+        provider = str(payload.get("provider") or "").strip().lower()
+        return dict(
+            import_remote_trace(
+                provider,
+                trace_id=str(payload["trace_id"]) if payload.get("trace_id") else None,
+                project=str(payload["project"]) if payload.get("project") else None,
+                scenario_name=str(payload["name"]) if payload.get("name") else None,
+                prompt=str(payload.get("prompt") or "Replay imported production trace"),
+            )
+        )
+
     return router
