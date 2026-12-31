@@ -53,7 +53,7 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --locked --python ${{ matrix.python-version }} || uv sync --python ${{ matrix.python-version }}
+        run: uv sync --locked --extra pdf --python ${{ matrix.python-version }} || uv sync --extra pdf --python ${{ matrix.python-version }}
 
       - name: Ruff lint & format check
         if: matrix.python-version == '3.11'
@@ -67,7 +67,7 @@ jobs:
 
       - name: Dependency security audit (pip-audit)
         if: matrix.python-version == '3.11'
-        run: uv run --with pip-audit pip-audit --strict
+        run: uv run --with pip-audit pip-audit --strict --skip-editable
 
       - name: Run unit and integration tests with coverage gate
         run: uv run pytest --cov=agentgate --cov-report=term-missing --cov-report=xml --cov-fail-under=70

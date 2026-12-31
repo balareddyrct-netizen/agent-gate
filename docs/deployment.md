@@ -19,7 +19,7 @@ The UI is served at `http://localhost:8420`. Because `AGENTGATE_UI_TOKEN` is set
 
 ## 2. Kubernetes Deployment
 
-Manifests are provided in [deploy/k8s-deployment.yaml](../deploy/k8s-deployment.yaml).
+Manifests are provided in [deploy/k8s-deployment.yaml](https://github.com/balareddyrct-netizen/agent-gate/blob/main/deploy/k8s-deployment.yaml).
 
 Create the UI bearer token secret before applying:
 
@@ -61,7 +61,7 @@ AgentGate automatically exports GenAI spans (`gen_ai.operation.name`, `gen_ai.re
 
 ## 5. Automated PyPI & GHCR Releases
 
-Tagging `vX.Y.Z` triggers [.github/workflows/release.yml](../.github/workflows/release.yml):
+Tagging `vX.Y.Z` triggers [.github/workflows/release.yml](https://github.com/balareddyrct-netizen/agent-gate/blob/main/.github/workflows/release.yml):
 1. Runs frontend TypeScript, Vitest, and Vite production build checks.
 2. Runs Python `ruff`, `mypy`, `pytest`, and `uv build`.
 3. Publishes wheel/sdist to PyPI via Trusted Publishing (`id-token: write`).

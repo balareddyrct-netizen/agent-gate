@@ -47,7 +47,7 @@ def test_fastapi_openapi_and_v03_routes() -> None:
     assert oidc.status_code == 200
     assert "configured" in oidc.json()
 
-    # Compliance PDF export
+    # Compliance PDF export (verified when optional fpdf2 extra is installed)
     pdf_resp = client.post(
         "/api/report/compliance.pdf",
         json={
@@ -66,9 +66,15 @@ def test_fastapi_openapi_and_v03_routes() -> None:
             }
         },
     )
-    assert pdf_resp.status_code == 200
-    assert pdf_resp.headers["content-type"] == "application/pdf"
-    assert pdf_resp.content.startswith(b"%PDF")
+    import importlib.util
+
+    if importlib.util.find_spec("fpdf") is not None:
+        assert pdf_resp.status_code == 200
+        assert pdf_resp.headers["content-type"] == "application/pdf"
+        assert pdf_resp.content.startswith(b"%PDF")
+    else:
+        assert pdf_resp.status_code == 400
+        assert "fpdf2" in pdf_resp.json()["error"]
 
     # Workspace RBAC member routes
     ws_resp = client.post("/api/workspaces", json={"name": "RBAC Team"})

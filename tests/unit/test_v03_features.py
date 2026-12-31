@@ -197,6 +197,7 @@ def test_teams_webhook_and_otlp_presets_and_pdf() -> None:
     )
     assert sent is True
 
+    pytest.importorskip("fpdf")
     pdf_bytes = render_compliance_pdf_bytes(
         {
             "framework": "OWASP-Agentic-Top-10",
