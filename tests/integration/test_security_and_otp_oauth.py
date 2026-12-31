@@ -16,6 +16,8 @@ def test_otp_oauth_providers_and_rate_limit(
 ) -> None:
     # Ensure no external SMTP/SMS/OAuth env vars leak into test
     for var in (
+        "AGENTGATE_ENV",
+        "AGENTGATE_DEV_OTP",
         "SMTP_HOST",
         "TWILIO_ACCOUNT_SID",
         "GOOGLE_CLIENT_ID",
@@ -66,7 +68,26 @@ def test_otp_oauth_providers_and_rate_limit(
             assert "github.com/login/oauth/authorize" in gh.json()["url"]
             assert gh.json()["state"]
 
-            # Email OTP send -> wrong code rejected -> valid code issues session
+            # Fail closed by default: without SMTP/Twilio or AGENTGATE_DEV_OTP=1, never leak code
+            closed = client.post(
+                "/api/auth/otp/send",
+                json={"channel": "email", "target": "closed@example.com"},
+            )
+            assert closed.status_code == 400
+            assert "dev_code" not in closed.json()
+
+            # Even AGENTGATE_DEV_OTP=1 cannot override AGENTGATE_ENV=production
+            monkeypatch.setenv("AGENTGATE_ENV", "production")
+            monkeypatch.setenv("AGENTGATE_DEV_OTP", "1")
+            prod_closed = client.post(
+                "/api/auth/otp/send",
+                json={"channel": "email", "target": "prod@example.com"},
+            )
+            assert prod_closed.status_code == 400
+            assert "dev_code" not in prod_closed.json()
+
+            # Explicit local dev opt-in allows testing OTP verify + rate-limit flow
+            monkeypatch.delenv("AGENTGATE_ENV", raising=False)
             sent = client.post(
                 "/api/auth/otp/send",
                 json={"channel": "email", "target": "otp@example.com"},

@@ -5,11 +5,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Planned (`v0.3.0`)
-- Trace-to-Test importer (OTLP / JSON traces → replayable scenario YAMLs).
-- Complete multi-turn conversation transcripts & Scenario Builder authoring UI.
-- Wilson 95% confidence intervals & flaky-test detection across repeated runs.
-- Commit/PR-indexed trend charts, versioned security packs (`jailbreaks_v1`, `exfiltration_v1`, `multilingual_v1`), CrewAI/AutoGen/LlamaIndex adapters, TypeScript SDK, Teams alerts, OWASP PDF export, OTLP presets, RBAC & OIDC SSO.
+### Planned (`v0.4.0`)
+See [docs/roadmap.md](docs/roadmap.md) for upcoming runtime policy gateway, GitHub App PR checks, remote trace connectors (Langfuse/LangSmith/Phoenix), versioned eval datasets, enterprise audit/retention/SSO, and hosted billing plans.
+
+---
+
+## [0.3.0] - 2026-12-31
+
+### Security
+- **Fail-Closed OTP Guard (`accounts/security.py`)**: `OtpManager.issue()` now fails closed (`400 Bad Request`, challenge discarded, no `dev_code`) whenever no SMTP/Twilio provider is configured, unless **`AGENTGATE_DEV_OTP=1`** is explicitly set **outside** production (`AGENTGATE_ENV=production` always overrides and blocks `dev_code`).
+
+### Added
+- **FastAPI + Uvicorn Modular Backend**: Migrated monolithic stdlib HTTP server into `ui/state.py`, `ui/middleware.py`, `ui/app.py`, and 8 focused routers (`health`, `auth`, `workspaces`, `studio`, `scenarios`, `runs`, `security_ai`, `reports`) with OpenAPI docs at `/api/docs`. Kept Uvicorn-backed compatibility shim in `ui/server.py`.
+- **Modular Persistence & CLI**: Split `accounts/postgres_store.py` into `accounts/pg/` (`schema`, `base`, `users_mixin`, `workspaces_mixin`, `studio_mixin`, `scenarios_history_mixin`) and `cli/main.py` into `cli/commands/` (`init_run`, `ui_cmd`, `plugins_cmd`, `security_cmd`, `trace_cmd`).
+- **Trace-to-Test Importer**: Normalized OTLP (`resourceSpans`), AgentGate `Trace`/`SuiteReport`, and generic JSON arrays into redacted replayable scenario YAMLs (`replay/trace_importer.py`, `agentgate import-trace`, `POST /api/trace/import`) + **`Import Trace (OTLP / JSON)`** tab in `ImportModal.tsx`.
+- **Multi-Turn Transcripts & Simulation Editor**: Persisted `conversation_turns` on `Trace` with chat-bubble viewer in `TraceWaterfallView.tsx` and full `SimulationSpec` authoring UI in `ScenarioBuilderModal.tsx`.
+- **Statistical Rigor**: Pure-Python Wilson 95% confidence intervals and flaky-test detection (`runner/stats.py`) surfaced in `AssertionAggregate`, `ScenarioReport`, and `AssertionsView.tsx` (`95% CI [...]` + `FLAKY` pill).
+- **Commit / PR Trends**: Added `git_sha`, `git_branch`, `pr_number`, and `p95_latency_ms` trend builder (`runner/history.py`, `GET /api/history/trends`) plus p95 latency sparkline and Commit/PR column in `HistoryView.tsx`.
+- **Versioned Security Packs & Selector UI**: Added `list_injection_packs()`, `name@v1` loader, `jailbreaks_v1.yaml`, `exfiltration_v1.yaml`, and `multilingual_v1.yaml` (12 payloads each), `GET /api/security/packs`, and dropdown + OWASP chips in `SecurityPackView.tsx`.
+- **Adapters & TypeScript SDK**: Added zero-dependency duck-typed **CrewAI**, **AutoGen**, and **LlamaIndex** integrations plus universal Web-Crypto **`@agentgate-studio/sdk`** in `sdk/typescript/`.
+- **Enterprise Alerts, PDF Export & OTLP Presets**: Added MS Teams Adaptive Cards, Slack Block Kit, `AGENTGATE_ALERT_ON`, optional `fpdf2` monochrome OWASP PDF export (`agentgate compliance --pdf`, `POST /api/report/compliance.pdf`), and OTLP presets for Langfuse, Arize Phoenix, and Datadog (`trace/otlp_presets.py`, `--otlp-preset`).
+- **Team RBAC & OIDC Discovery**: Added role/permission matrix (`accounts/rbac.py`), `ag_workspace_members` table, `GET/POST/DELETE /api/workspaces/{ws_id}/members`, **`Team & Roles`** tab in `AccountModal.tsx`, and OIDC discovery helpers (`accounts/oidc.py`, `GET /api/auth/oidc/status`).
+- **Docs, Community, Examples & Strict CI**:
+  - Added MkDocs Material site (`mkdocs.yml`, `docs/{index,quickstart,assertions,scenarios,plugins,architecture,roadmap}.md`).
+  - Added `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md`, `.pre-commit-config.yaml`, `dependabot.yml`, and `codeql.yml`.
+  - Added offline runnable integration examples (`examples/integrations/`, `examples/scenarios/04..08*.yaml`).
+  - Expanded frontend tests to 5 Vitest suites (**29 tests**) + Playwright E2E smoke test (`frontend/e2e/main_flow.spec.ts`).
+  - Hardened CI matrix to Python `3.11`/`3.12`/`3.13`, `--cov-fail-under=70`, `pip-audit`, `npm audit`, `mkdocs build --strict`, Docker `/api/health` smoke test, and ephemeral Playwright E2E.
+
+### Removed
+- Removed outdated `docs/ROADMAP_AND_UI_ELEVATION_PLAN.md` (replaced by concise `docs/roadmap.md`).
 
 ---
 

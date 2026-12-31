@@ -29,6 +29,13 @@ def is_production_env() -> bool:
     return os.environ.get("AGENTGATE_ENV", "").strip().lower() in ("production", "prod")
 
 
+def is_dev_otp_enabled() -> bool:
+    """Return True only when AGENTGATE_DEV_OTP=1 is explicitly set outside production."""
+    if is_production_env():
+        return False
+    return os.environ.get("AGENTGATE_DEV_OTP", "").strip() == "1"
+
+
 class RateLimitExceededError(Exception):
     """Raised when a client exceeds a sliding-window rate limit."""
 
@@ -167,12 +174,14 @@ class OtpManager:
         else:
             delivered = _send_sms_twilio(norm_target, code)
 
-        if not delivered and is_production_env():
+        dev_otp = is_dev_otp_enabled()
+        if not delivered and not dev_otp:
             with self._lock:
                 self._challenges.pop((norm_channel, norm_target), None)
             provider_name = "Email (SMTP)" if norm_channel == "email" else "SMS (Twilio)"
             raise ConfigError(
-                f"{provider_name} provider is not configured on this production server."
+                f"{provider_name} provider is not configured on this server. "
+                "Configure provider credentials or set AGENTGATE_DEV_OTP=1 for local dev only."
             )
 
         result: dict[str, Any] = {
@@ -182,9 +191,8 @@ class OtpManager:
             "expires_in_seconds": int(_OTP_TTL_SECONDS),
             "provider_delivered": delivered,
         }
-        # Only expose preview code outside production when no external provider is set
-        # so local/demo deployments remain testable without paid credentials.
-        if not delivered:
+        # Fail closed: expose preview code ONLY when AGENTGATE_DEV_OTP=1 outside production.
+        if not delivered and dev_otp:
             result["dev_code"] = code
         return result
 
