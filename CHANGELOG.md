@@ -5,8 +5,23 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Planned (`v0.4.0`)
-See [docs/roadmap.md](docs/roadmap.md) for upcoming runtime policy gateway, GitHub App PR checks, remote trace connectors (Langfuse/LangSmith/Phoenix), versioned eval datasets, enterprise audit/retention/SSO, and hosted billing plans.
+### Planned (`v0.5.0`)
+See [docs/roadmap.md](docs/roadmap.md) for upcoming cloud multi-region runners, Slack/Teams interactive approval buttons, and automated eval scheduling.
+
+---
+
+## [0.4.0] - 2026-12-31
+
+### Added
+- **Production Runtime Policy Gateway (`gateway/`, `agentgate gateway`)**: Compiles scenario YAML assertions (`never_call`, `allowed_tools_only`, `require_approval_before`, `no_pii_leak`, `max_steps`, `max_cost_usd`, `no_duplicate_calls`) into a live FastAPI enforcement sidecar (`GET /health`, `POST /v1/authorize`, `POST /v1/inspect-output`, `GET /v1/decisions`) returning `allow` / `deny` / `require_approval` / `quarantine` decisions with PII and indirect prompt-injection scanning.
+- **Remote Trace Import Connectors (`replay/connectors.py`)**: Pull traces directly from **Langfuse**, **LangSmith**, and **Arize Phoenix** into redacted replayable scenario YAMLs via `POST /api/trace/import/remote`, `agentgate import-trace --provider`, and the provider picker inside `ImportModal.tsx`.
+- **Versioned Eval Datasets & A/B Compare (`datasets/`, `ui/routers/datasets.py`, `DatasetsView.tsx`)**: Auto-versioned golden prompt datasets (`ag_datasets` DDL in Postgres + atomic JSON locally) with allowlisted side-by-side A/B comparison, Wilson 95% confidence intervals, cost/latency deltas, and `improved`/`regressed` row counts inside the new **`Datasets`** workbench tab.
+- **GitHub App Inline PR Checks (`integrations/github_app.py`, `ui/routers/webhooks.py`, `docs/github_app.md`)**: HMAC-SHA256 webhook verification (`POST /api/webhooks/github`, failing closed `503` without `GITHUB_WEBHOOK_SECRET`), optional `PyJWT` installation JWT minting, and Check Runs API payloads with inline YAML line annotations.
+- **Enterprise Governance (`accounts/audit.py`, `accounts/retention.py`, `ui/routers/governance.py`)**: Secret-redacted append-only JSONL audit logs (`ag_audit_logs` DDL) with JSON/CSV export (`GET /api/audit`), workspace data retention controls (`30/90/180/365` days + manual prune), and **`Audit & Retention`** tab in `AccountModal.tsx`.
+- **Live OIDC SSO Flow (`accounts/oidc.py`, `ui/routers/auth.py`)**: CSRF state management, `GET /api/auth/oidc/start`, `GET /api/auth/oidc/callback`, `userinfo_endpoint` token exchange with allowed-domain enforcement, and `auth.oidc_login` audit events.
+- **Threshold Alert Rules & Commit/PR Trends (`reports/alerts.py`, `HistoryView.tsx`)**: Cooldown-deduplicated alert rules (`GET/POST/DELETE /api/alerts/rules`) evaluated automatically on report persistence, plus branch-filterable interactive SVG Commit/PR trend charts with hover tooltips.
+- **Hosted SaaS Billing & Metering (`billing/`, `ui/routers/billing.py`)**: `free`/`pro`/`enterprise` plans, atomic `UsageMeterStore` with HTTP `402` quota enforcement gated strictly behind `AGENTGATE_BILLING_ENABLED=1` (self-hosted OSS installs remain unlimited), zero-SDK `httpx` Stripe Checkout/Portal/Webhook verification (`POST /api/webhooks/stripe`, failing closed `503` without `STRIPE_WEBHOOK_SECRET`), `ag_subscriptions` / `ag_usage_events` DDL, and conditional **`Plan & Usage`** tab in `AccountModal.tsx`.
+- **Docs**: Added `docs/github_app.md` and `docs/runtime_gateway.md` to the MkDocs Material navigation.
 
 ---
 

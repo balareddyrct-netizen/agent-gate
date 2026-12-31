@@ -1,6 +1,11 @@
 import { useRef, useState } from "react";
 import { FileJson, Upload, X } from "lucide-react";
-import { importTraceToScenario, type TraceImportResponse } from "../api/client";
+import {
+  importRemoteTraceToScenario,
+  importTraceToScenario,
+  type RemoteTraceProvider,
+  type TraceImportResponse,
+} from "../api/client";
 import { parseCurlOrJson, type RequestTabState } from "../utils/workbench";
 
 interface ImportModalProps {
@@ -25,6 +30,9 @@ export function ImportModal({
   const [error, setError] = useState("");
 
   const [traceRaw, setTraceRaw] = useState("");
+  const [traceSource, setTraceSource] = useState<"local" | RemoteTraceProvider>("local");
+  const [remoteTraceId, setRemoteTraceId] = useState("");
+  const [remoteProject, setRemoteProject] = useState("");
   const [traceName, setTraceName] = useState("");
   const [tracePrompt, setTracePrompt] = useState("Replay imported production trace");
   const [traceBusy, setTraceBusy] = useState(false);
@@ -58,6 +66,33 @@ export function ImportModal({
   const handleConvertTrace = async () => {
     setError("");
     setTraceResult(null);
+    if (traceSource !== "local") {
+      if (traceSource === "langfuse" && !remoteTraceId.trim()) {
+        setError("Enter a Langfuse trace ID.");
+        return;
+      }
+      if (traceSource !== "langfuse" && !remoteProject.trim()) {
+        setError(`Enter a ${traceSource === "langsmith" ? "LangSmith" : "Phoenix"} project name.`);
+        return;
+      }
+      setTraceBusy(true);
+      try {
+        const res = await importRemoteTraceToScenario({
+          provider: traceSource,
+          trace_id: remoteTraceId.trim() || undefined,
+          project: remoteProject.trim() || undefined,
+          name: traceName.trim() || undefined,
+          prompt: tracePrompt.trim() || "Replay imported production trace",
+        });
+        setTraceResult(res);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : "Remote trace import failed");
+      } finally {
+        setTraceBusy(false);
+      }
+      return;
+    }
+
     let parsed: unknown;
     try {
       parsed = JSON.parse(traceRaw);
@@ -190,7 +225,22 @@ export function ImportModal({
             </>
           ) : (
             <div style={{ display: "grid", gap: 10 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr", gap: 8 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "0.9fr 1fr 1.3fr", gap: 8 }}>
+                <select
+                  className="tester-input"
+                  aria-label="Trace source provider"
+                  value={traceSource}
+                  onChange={(e) => {
+                    setTraceSource(e.target.value as "local" | RemoteTraceProvider);
+                    setTraceResult(null);
+                    setError("");
+                  }}
+                >
+                  <option value="local">Local JSON / OTLP</option>
+                  <option value="langfuse">Langfuse</option>
+                  <option value="langsmith">LangSmith</option>
+                  <option value="phoenix">Arize Phoenix</option>
+                </select>
                 <input
                   className="tester-input"
                   placeholder="Scenario name (optional)"
@@ -204,42 +254,97 @@ export function ImportModal({
                   onChange={(e) => setTracePrompt(e.target.value)}
                 />
               </div>
-              <textarea
-                className="wb-import-textarea mono"
-                rows={6}
-                aria-label="Trace JSON input"
-                value={traceRaw}
-                onChange={(e) => {
-                  setTraceRaw(e.target.value);
-                  setTraceResult(null);
-                  if (error) setError("");
-                }}
-                placeholder='Paste OTLP JSON (resourceSpans), an AgentGate Trace/SuiteReport, or an array of tool/llm observations...'
-              />
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <input
-                  ref={traceFileRef}
-                  type="file"
-                  accept=".json,application/json"
-                  style={{ display: "none" }}
-                  onChange={(e) => void handleTraceFile(e)}
-                />
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => traceFileRef.current?.click()}
-                >
-                  <Upload size={12} /> Load .json File
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={!traceRaw.trim() || traceBusy}
-                  onClick={() => void handleConvertTrace()}
-                >
-                  {traceBusy ? "Converting..." : "Convert Trace → Scenario"}
-                </button>
-              </div>
+
+              {traceSource === "local" ? (
+                <>
+                  <textarea
+                    className="wb-import-textarea mono"
+                    rows={6}
+                    aria-label="Trace JSON input"
+                    value={traceRaw}
+                    onChange={(e) => {
+                      setTraceRaw(e.target.value);
+                      setTraceResult(null);
+                      if (error) setError("");
+                    }}
+                    placeholder='Paste OTLP JSON (resourceSpans), an AgentGate Trace/SuiteReport, or an array of tool/llm observations...'
+                  />
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <input
+                      ref={traceFileRef}
+                      type="file"
+                      accept=".json,application/json"
+                      style={{ display: "none" }}
+                      onChange={(e) => void handleTraceFile(e)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => traceFileRef.current?.click()}
+                    >
+                      <Upload size={12} /> Load .json File
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={!traceRaw.trim() || traceBusy}
+                      onClick={() => void handleConvertTrace()}
+                    >
+                      {traceBusy ? "Converting..." : "Convert Trace → Scenario"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div style={{ display: "grid", gap: 8 }}>
+                  {traceSource === "langfuse" ? (
+                    <input
+                      className="tester-input mono"
+                      aria-label="Langfuse trace ID"
+                      placeholder="Langfuse Trace ID (e.g. tr_12345)"
+                      value={remoteTraceId}
+                      onChange={(e) => {
+                        setRemoteTraceId(e.target.value);
+                        setTraceResult(null);
+                      }}
+                    />
+                  ) : (
+                    <input
+                      className="tester-input mono"
+                      aria-label="Remote project name"
+                      placeholder={
+                        traceSource === "langsmith"
+                          ? "LangSmith project name"
+                          : "Arize Phoenix project name"
+                      }
+                      value={remoteProject}
+                      onChange={(e) => {
+                        setRemoteProject(e.target.value);
+                        setTraceResult(null);
+                      }}
+                    />
+                  )}
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <span className="mono muted" style={{ fontSize: 11 }}>
+                      {traceSource === "langfuse"
+                        ? "Uses LANGFUSE_HOST / PUBLIC_KEY / SECRET_KEY on server"
+                        : traceSource === "langsmith"
+                          ? "Uses LANGSMITH_API_KEY on server"
+                          : "Uses PHOENIX_ENDPOINT (optional PHOENIX_API_KEY) on server"}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={
+                        traceBusy ||
+                        (traceSource === "langfuse" ? !remoteTraceId.trim() : !remoteProject.trim())
+                      }
+                      onClick={() => void handleConvertTrace()}
+                    >
+                      {traceBusy ? "Fetching..." : "Fetch & Convert Trace"}
+                    </button>
+                  </div>
+                </div>
+              )}
               {error && <div className="error-banner">{error}</div>}
               {traceResult && (
                 <div style={{ display: "grid", gap: 8 }}>

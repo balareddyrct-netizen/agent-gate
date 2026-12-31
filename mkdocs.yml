@@ -51,5 +51,6 @@ nav:
   - Reference:
       - Architecture: architecture.md
       - Deployment: deployment.md
+      - Runtime Gateway: runtime_gateway.md
       - GitHub App: github_app.md
       - Roadmap: roadmap.md

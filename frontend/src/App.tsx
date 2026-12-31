@@ -3,6 +3,7 @@ import {
   Activity,
   Command,
   Contrast,
+  Database,
   Eye,
   EyeOff,
   FileJson,
@@ -66,6 +67,7 @@ import { AssertionsView } from "./components/AssertionsView";
 import { BaselineAndYamlView } from "./components/BaselineAndYamlView";
 import { BuildStudioView } from "./components/BuildStudioView";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette";
+import { DatasetsView } from "./components/DatasetsView";
 import { DiffCompareView } from "./components/DiffCompareView";
 import { EnvironmentsModal } from "./components/EnvironmentsModal";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -109,7 +111,15 @@ import type {
 } from "./types/agentgate";
 
 type AppMode = "build" | "test";
-type TabId = "tester" | "assertions" | "trace" | "security" | "plugins" | "baseline" | "history";
+type TabId =
+  | "tester"
+  | "assertions"
+  | "trace"
+  | "security"
+  | "plugins"
+  | "datasets"
+  | "baseline"
+  | "history";
 
 type AppPage = "app" | "showcase" | "login";
 
@@ -1231,6 +1241,7 @@ export function App() {
                       "trace",
                       "security",
                       "plugins",
+                      "datasets",
                       "baseline",
                       "history",
                     ];
@@ -1302,6 +1313,17 @@ export function App() {
                   >
                     <Puzzle size={14} aria-hidden="true" />
                     <span>Plugins ({workspace?.plugins?.length ?? 0})</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    className="tab-btn"
+                    tabIndex={activeTab === "datasets" ? 0 : -1}
+                    aria-selected={activeTab === "datasets"}
+                    onClick={() => setActiveTab("datasets")}
+                  >
+                    <Database size={14} aria-hidden="true" />
+                    <span>Datasets</span>
                   </button>
                   <button
                     type="button"
@@ -1480,6 +1502,8 @@ export function App() {
                 {activeTab === "plugins" ? (
                   <PluginsView plugins={workspace?.plugins ?? []} />
                 ) : null}
+
+                {activeTab === "datasets" ? <DatasetsView /> : null}
 
                 {activeTab === "baseline" ? (
                   <BaselineAndYamlView

@@ -1,6 +1,6 @@
 """AgentGate: CI policy, budget, trace, and security gate for AI agents."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from agentgate.errors import AdapterError, AgentGateError, ConfigError, ReplayCacheMissError
 from agentgate.trace.collector import (

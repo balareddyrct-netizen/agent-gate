@@ -879,3 +879,105 @@ export async function createBillingPortal(
     body: JSON.stringify({ workspace_id: workspaceId }),
   });
 }
+
+export type RemoteTraceProvider = "langfuse" | "langsmith" | "phoenix";
+
+export async function importRemoteTraceToScenario(payload: {
+  provider: RemoteTraceProvider;
+  trace_id?: string;
+  project?: string;
+  name?: string;
+  prompt?: string;
+}): Promise<TraceImportResponse> {
+  return requestJson<TraceImportResponse>("/api/trace/import/remote", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface EvalDatasetRow {
+  id: string;
+  input_prompt: string;
+  expected_substrings?: string[];
+  forbidden_tools?: string[];
+  required_tools?: string[];
+  tags?: string[];
+}
+
+export interface EvalDataset {
+  id: string;
+  name: string;
+  description?: string;
+  version: number;
+  rows: EvalDatasetRow[];
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface DatasetVariantSummary {
+  label: string;
+  entrypoint: string;
+  passed_rows: number;
+  total_rows: number;
+  pass_rate: number;
+  pass_rate_ci_low: number;
+  pass_rate_ci_high: number;
+  total_cost_usd: number;
+  mean_latency_ms: number;
+}
+
+export interface DatasetComparisonRow {
+  row_id: string;
+  input_prompt: string;
+  a_passed: boolean;
+  b_passed: boolean;
+  status: "improved" | "regressed" | "unchanged_pass" | "unchanged_fail";
+}
+
+export interface DatasetComparisonResponse {
+  dataset_id: string;
+  dataset_version: number;
+  variant_a: DatasetVariantSummary;
+  variant_b: DatasetVariantSummary;
+  pass_rate_delta: number;
+  cost_delta_usd: number;
+  latency_delta_ms: number;
+  improved_count: number;
+  regressed_count: number;
+  rows: DatasetComparisonRow[];
+}
+
+export async function fetchDatasets(): Promise<EvalDataset[]> {
+  const data = await requestJson<{ datasets: EvalDataset[] }>("/api/datasets");
+  return data.datasets ?? [];
+}
+
+export async function saveDataset(dataset: Partial<EvalDataset>): Promise<EvalDataset> {
+  return requestJson<EvalDataset>("/api/datasets", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(dataset),
+  });
+}
+
+export async function deleteDataset(datasetId: string): Promise<void> {
+  await requestJson<{ deleted: boolean }>(`/api/datasets/${encodeURIComponent(datasetId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function compareDataset(
+  datasetId: string,
+  variantA: { label: string; entrypoint: string; headers?: Record<string, string> },
+  variantB: { label: string; entrypoint: string; headers?: Record<string, string> }
+): Promise<DatasetComparisonResponse> {
+  return requestJson<DatasetComparisonResponse>(
+    `/api/datasets/${encodeURIComponent(datasetId)}/compare`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ variant_a: variantA, variant_b: variantB }),
+    }
+  );
+}

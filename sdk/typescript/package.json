@@ -1,6 +1,6 @@
 {
   "name": "@agentgate-studio/sdk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Zero-dependency TypeScript/JavaScript SDK for AgentGate Studio tracing, OTLP export, and CI report uploads.",
   "type": "module",
   "main": "./dist/index.js",
