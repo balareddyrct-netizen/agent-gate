@@ -753,3 +753,129 @@ export async function removeWorkspaceMember(
     { method: "DELETE" }
   );
 }
+
+export interface AuditEventItem {
+  id: string;
+  workspace_id: string;
+  actor_id: string;
+  role: string;
+  action: string;
+  target: string;
+  request_id?: string;
+  metadata?: Record<string, unknown>;
+  timestamp: string;
+}
+
+export async function fetchAuditLogs(workspaceId?: string, limit = 50): Promise<AuditEventItem[]> {
+  const qs = new URLSearchParams({ limit: String(limit) });
+  if (workspaceId) qs.set("workspace_id", workspaceId);
+  const data = await requestJson<{ events: AuditEventItem[] }>(`/api/audit?${qs.toString()}`);
+  return data.events ?? [];
+}
+
+export async function exportAuditLogsCsv(workspaceId?: string): Promise<string> {
+  const qs = new URLSearchParams({ format: "csv", limit: "200" });
+  if (workspaceId) qs.set("workspace_id", workspaceId);
+  const response = await fetch(`/api/audit?${qs.toString()}`, {
+    headers: withAuthHeaders(),
+  });
+  if (response.status === 401) {
+    throw new AuthRequiredError("Valid bearer token required to export audit logs");
+  }
+  if (!response.ok) {
+    throw new Error(`Failed to export audit CSV (${response.status})`);
+  }
+  return response.text();
+}
+
+export async function fetchWorkspaceRetention(
+  workspaceId: string
+): Promise<{ workspace_id: string; retention_days: number }> {
+  return requestJson<{ workspace_id: string; retention_days: number }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/retention`
+  );
+}
+
+export async function saveWorkspaceRetention(
+  workspaceId: string,
+  retentionDays: number
+): Promise<{ workspace_id: string; retention_days: number }> {
+  return requestJson<{ workspace_id: string; retention_days: number }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/retention`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ retention_days: retentionDays }),
+    }
+  );
+}
+
+export async function pruneWorkspaceRetention(
+  workspaceId: string
+): Promise<{ history_deleted?: number; audit_deleted?: number }> {
+  return requestJson<{ history_deleted?: number; audit_deleted?: number }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/retention/prune`,
+    { method: "POST" }
+  );
+}
+
+export interface BillingPlanSpec {
+  id: "free" | "pro" | "enterprise";
+  name: string;
+  monthly_price_usd: number | null;
+  monthly_runs_limit: number | null;
+  max_workspaces: number | null;
+  max_seats: number | null;
+  retention_days: number;
+  features: string[];
+}
+
+export interface BillingStatusResponse {
+  billing_enabled: boolean;
+  stripe_configured: boolean;
+  workspace_id: string;
+  subscription: {
+    workspace_id: string;
+    plan: "free" | "pro" | "enterprise";
+    status: string;
+    stripe_customer_id: string | null;
+    stripe_subscription_id: string | null;
+    updated_at: string | null;
+  };
+  usage: {
+    workspace_id: string;
+    period: string;
+    plan: "free" | "pro" | "enterprise";
+    runs_used: number;
+    runs_limit: number | null;
+    remaining: number | null;
+    billing_enabled: boolean;
+  };
+  plans: BillingPlanSpec[];
+}
+
+export async function fetchBillingStatus(workspaceId?: string): Promise<BillingStatusResponse> {
+  const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : "";
+  return requestJson<BillingStatusResponse>(`/api/billing/status${qs}`);
+}
+
+export async function createBillingCheckout(
+  workspaceId: string,
+  plan: "pro" | "enterprise"
+): Promise<{ id: string; url: string }> {
+  return requestJson<{ id: string; url: string }>("/api/billing/checkout", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ workspace_id: workspaceId, plan }),
+  });
+}
+
+export async function createBillingPortal(
+  workspaceId: string
+): Promise<{ id: string; url: string }> {
+  return requestJson<{ id: string; url: string }>("/api/billing/portal", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ workspace_id: workspaceId }),
+  });
+}

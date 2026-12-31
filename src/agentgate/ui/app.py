@@ -16,6 +16,7 @@ from agentgate.accounts import RateLimitExceededError
 from agentgate.errors import AgentGateError
 from agentgate.ui.middleware import apply_security_headers
 from agentgate.ui.routers.auth import build_auth_router
+from agentgate.ui.routers.billing import build_billing_router
 from agentgate.ui.routers.datasets import build_datasets_router
 from agentgate.ui.routers.governance import build_governance_router
 from agentgate.ui.routers.health import build_health_router
@@ -134,6 +135,7 @@ def create_app(state: UIState, *, max_body_bytes: int | None = None) -> FastAPI:
     app.include_router(build_security_ai_router(state))
     app.include_router(build_reports_router(state))
     app.include_router(build_governance_router(state))
+    app.include_router(build_billing_router(state))
     app.include_router(build_webhooks_router(state))
 
     @app.api_route(

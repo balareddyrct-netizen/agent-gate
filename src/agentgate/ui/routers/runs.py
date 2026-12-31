@@ -5,8 +5,14 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from agentgate.billing import QuotaExceededError, is_billing_enabled
 from agentgate.runner.history import build_trend_series
-from agentgate.ui.middleware import client_ip, read_json_object, require_auth
+from agentgate.ui.middleware import (
+    client_ip,
+    read_json_object,
+    require_auth,
+    require_workspace_access,
+)
 from agentgate.ui.state import UIState
 
 
@@ -31,6 +37,27 @@ def build_runs_router(state: UIState) -> APIRouter:
         if denied is not None:
             return denied
         payload = await read_json_object(request)
+        if is_billing_enabled():
+            ws_id = str(payload.get("workspace_id") or "global").strip() or "global"
+            if payload.get("workspace_id"):
+                access = require_workspace_access(request, state, ws_id)
+                if access is not None:
+                    return access
+            raw_paths = payload.get("scenario_paths")
+            multiplier = len(raw_paths) if isinstance(raw_paths, list) and raw_paths else 1
+            runs_count = max(1, int(payload.get("runs") or 1)) * multiplier
+            try:
+                state._billing.consume_runs(ws_id, runs_count, enforce=True)
+            except QuotaExceededError as exc:
+                return JSONResponse(
+                    status_code=402,
+                    content={
+                        "error": str(exc),
+                        "plan": exc.plan,
+                        "used": exc.used,
+                        "limit": exc.limit,
+                    },
+                )
         return state.run_scenarios(payload)
 
     @router.post("/api/test", response_model=None)
@@ -39,6 +66,25 @@ def build_runs_router(state: UIState) -> APIRouter:
         if denied is not None:
             return denied
         payload = await read_json_object(request)
+        if is_billing_enabled():
+            ws_id = str(payload.get("workspace_id") or "global").strip() or "global"
+            if payload.get("workspace_id"):
+                access = require_workspace_access(request, state, ws_id)
+                if access is not None:
+                    return access
+            runs_count = max(1, int(payload.get("runs") or 1))
+            try:
+                state._billing.consume_runs(ws_id, runs_count, enforce=True)
+            except QuotaExceededError as exc:
+                return JSONResponse(
+                    status_code=402,
+                    content={
+                        "error": str(exc),
+                        "plan": exc.plan,
+                        "used": exc.used,
+                        "limit": exc.limit,
+                    },
+                )
         return state.run_adhoc_test(payload)
 
     @router.post("/api/baseline/save", response_model=None)

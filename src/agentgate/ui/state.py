@@ -26,6 +26,7 @@ from agentgate.accounts.api_keys import APIKeyStore
 from agentgate.accounts.audit import AuditLogStore
 from agentgate.accounts.retention import RetentionPolicyStore
 from agentgate.accounts.security import is_production_env
+from agentgate.billing import UsageMeterStore
 from agentgate.builder import (
     BUILTIN_STUDIO_TOOLS,
     StudioAgentAdapter,
@@ -124,6 +125,7 @@ class UIState:
         self._audit = AuditLogStore(hist_path.parent / "audit" / "events.jsonl")
         self._retention = RetentionPolicyStore(hist_path.parent / "accounts" / "retention.json")
         self._alerts = AlertRuleStore(hist_path.parent / "accounts" / "alert_rules.json")
+        self._billing = UsageMeterStore(hist_path.parent / "accounts" / "billing.json")
         self._accounts = create_account_store(hist_path.parent / "accounts")
         self._rate_limiter = RateLimiter()
         self._otp = OtpManager()

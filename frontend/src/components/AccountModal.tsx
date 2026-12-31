@@ -1,15 +1,38 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, KeyRound, LogOut, Plus, Trash2, User, Users, X } from "lucide-react";
+import {
+  Check,
+  Copy,
+  CreditCard,
+  Download,
+  KeyRound,
+  LogOut,
+  Plus,
+  ShieldCheck,
+  Trash2,
+  User,
+  Users,
+  X,
+} from "lucide-react";
 import {
   createApiKey,
+  createBillingCheckout,
+  createBillingPortal,
+  exportAuditLogsCsv,
   fetchApiKeys,
+  fetchAuditLogs,
+  fetchBillingStatus,
   fetchWorkspaceMembers,
+  fetchWorkspaceRetention,
+  pruneWorkspaceRetention,
   removeWorkspaceMember,
   revokeApiKey,
   saveWorkspaceMember,
+  saveWorkspaceRetention,
   type AccountUser,
   type AccountWorkspace,
   type ApiKeyItem,
+  type AuditEventItem,
+  type BillingStatusResponse,
   type WorkspaceMember,
 } from "../api/client";
 
@@ -49,11 +72,18 @@ export function AccountModal({
   const [newKeyLabel, setNewKeyLabel] = useState("");
   const [revealedKey, setRevealedKey] = useState("");
   const [copiedKey, setCopiedKey] = useState(false);
-  const [accountTab, setAccountTab] = useState<"workspace" | "team">("workspace");
+  const [accountTab, setAccountTab] = useState<"workspace" | "team" | "audit" | "billing">(
+    "workspace"
+  );
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"viewer" | "editor" | "admin">("viewer");
   const [teamMsg, setTeamMsg] = useState("");
+  const [auditEvents, setAuditEvents] = useState<AuditEventItem[]>([]);
+  const [retentionDays, setRetentionDays] = useState(90);
+  const [auditMsg, setAuditMsg] = useState("");
+  const [billingStatus, setBillingStatus] = useState<BillingStatusResponse | null>(null);
+  const [billingMsg, setBillingMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -62,6 +92,9 @@ export function AccountModal({
     void fetchApiKeys(activeWorkspaceId || undefined)
       .then(setApiKeys)
       .catch(() => setApiKeys([]));
+    void fetchBillingStatus(activeWorkspaceId || undefined)
+      .then((res) => setBillingStatus(res && res.billing_enabled ? res : null))
+      .catch(() => setBillingStatus(null));
   }, [open, user, activeWorkspaceId]);
 
   useEffect(() => {
@@ -72,6 +105,23 @@ export function AccountModal({
       .catch((err: unknown) => {
         setMembers([]);
         setError(err instanceof Error ? err.message : "Could not load members");
+      });
+  }, [open, user, activeWorkspaceId, accountTab]);
+
+  useEffect(() => {
+    if (!open || !user || !activeWorkspaceId || accountTab !== "audit") return;
+    setAuditMsg("");
+    void Promise.all([
+      fetchAuditLogs(activeWorkspaceId, 50),
+      fetchWorkspaceRetention(activeWorkspaceId),
+    ])
+      .then(([events, ret]) => {
+        setAuditEvents(events);
+        setRetentionDays(ret.retention_days ?? 90);
+      })
+      .catch((err: unknown) => {
+        setAuditEvents([]);
+        setError(err instanceof Error ? err.message : "Could not load audit & retention settings");
       });
   }, [open, user, activeWorkspaceId, accountTab]);
 
@@ -252,7 +302,11 @@ export function AccountModal({
                 </button>
               </div>
 
-              <div role="tablist" aria-label="Account sections" style={{ display: "flex", gap: 6 }}>
+              <div
+                role="tablist"
+                aria-label="Account sections"
+                style={{ display: "flex", gap: 6, flexWrap: "wrap" }}
+              >
                 <button
                   type="button"
                   role="tab"
@@ -277,6 +331,33 @@ export function AccountModal({
                 >
                   <Users size={12} /> Team &amp; Roles
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={accountTab === "audit"}
+                  className={`btn btn-sm ${accountTab === "audit" ? "btn-primary" : ""}`}
+                  onClick={() => {
+                    setAccountTab("audit");
+                    setError("");
+                  }}
+                >
+                  <ShieldCheck size={12} /> Audit &amp; Retention
+                </button>
+                {billingStatus?.billing_enabled ? (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={accountTab === "billing"}
+                    className={`btn btn-sm ${accountTab === "billing" ? "btn-primary" : ""}`}
+                    onClick={() => {
+                      setAccountTab("billing");
+                      setBillingMsg("");
+                      setError("");
+                    }}
+                  >
+                    <CreditCard size={12} /> Plan &amp; Usage
+                  </button>
+                ) : null}
               </div>
 
               {accountTab === "workspace" ? (
@@ -422,7 +503,7 @@ export function AccountModal({
                 </div>
               </div>
                 </>
-              ) : (
+              ) : accountTab === "team" ? (
                 <div style={{ display: "grid", gap: 12 }}>
                   <strong className="mono" style={{ fontSize: 11, letterSpacing: "0.06em" }}>
                     WORKSPACE MEMBERS ({members.length})
@@ -567,7 +648,294 @@ export function AccountModal({
                     </button>
                   </form>
                 </div>
-              )}
+              ) : accountTab === "audit" ? (
+                <div style={{ display: "grid", gap: 12 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <strong className="mono" style={{ fontSize: 11, letterSpacing: "0.06em" }}>
+                      DATA RETENTION
+                    </strong>
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <select
+                        className="tester-input"
+                        aria-label="Retention days"
+                        style={{ width: 115, padding: "4px 6px", fontSize: 11 }}
+                        value={retentionDays}
+                        onChange={(e) => setRetentionDays(Number(e.target.value))}
+                      >
+                        <option value={30}>30 days</option>
+                        <option value={90}>90 days</option>
+                        <option value={180}>180 days</option>
+                        <option value={365}>365 days</option>
+                      </select>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary"
+                        disabled={busy || !activeWorkspaceId}
+                        onClick={async () => {
+                          setError("");
+                          setAuditMsg("");
+                          setBusy(true);
+                          try {
+                            const saved = await saveWorkspaceRetention(
+                              activeWorkspaceId,
+                              retentionDays
+                            );
+                            setRetentionDays(saved.retention_days);
+                            setAuditMsg(`Retention policy saved (${saved.retention_days} days).`);
+                          } catch (err: unknown) {
+                            setError(
+                              err instanceof Error ? err.message : "Failed to save retention policy"
+                            );
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busy || !activeWorkspaceId}
+                        onClick={async () => {
+                          setError("");
+                          setAuditMsg("");
+                          setBusy(true);
+                          try {
+                            const res = await pruneWorkspaceRetention(activeWorkspaceId);
+                            setAuditMsg(
+                              `Pruned ${res.history_deleted ?? 0} runs and ${res.audit_deleted ?? 0} audit entries.`
+                            );
+                          } catch (err: unknown) {
+                            setError(err instanceof Error ? err.message : "Failed to prune records");
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      >
+                        Prune Now
+                      </button>
+                    </div>
+                  </div>
+
+                  {auditMsg ? (
+                    <div className="mono" style={{ fontSize: 11.5, color: "var(--status-pass)" }}>
+                      {auditMsg}
+                    </div>
+                  ) : null}
+
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                    }}
+                  >
+                    <strong className="mono" style={{ fontSize: 11, letterSpacing: "0.06em" }}>
+                      AUDIT LOG ({auditEvents.length})
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={async () => {
+                        setError("");
+                        try {
+                          const csv = await exportAuditLogsCsv(activeWorkspaceId || undefined);
+                          const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+                          const url = URL.createObjectURL(blob);
+                          const a = document.createElement("a");
+                          a.href = url;
+                          a.download = "agentgate-audit.csv";
+                          a.click();
+                          URL.revokeObjectURL(url);
+                        } catch (err: unknown) {
+                          setError(err instanceof Error ? err.message : "Export failed");
+                        }
+                      }}
+                    >
+                      <Download size={12} /> Export CSV
+                    </button>
+                  </div>
+
+                  <div className="wb-env-list" style={{ maxBlockSize: 220, overflowY: "auto" }}>
+                    {auditEvents.length === 0 ? (
+                      <div className="panel-desc" style={{ padding: 10, fontSize: 12 }}>
+                        No audit events recorded for this workspace yet.
+                      </div>
+                    ) : (
+                      auditEvents.map((ev) => (
+                        <div key={ev.id} className="wb-env-item" style={{ padding: "7px 10px" }}>
+                          <div style={{ display: "grid", gap: 2 }}>
+                            <span className="mono" style={{ fontSize: 11.5, fontWeight: 600 }}>
+                              {ev.action}
+                            </span>
+                            <span className="mono muted" style={{ fontSize: 10 }}>
+                              {ev.actor_id} · {ev.target || "—"}
+                            </span>
+                          </div>
+                          <span className="mono muted" style={{ fontSize: 10 }}>
+                            {ev.timestamp.slice(0, 19).replace("T", " ")}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              ) : billingStatus ? (
+                <div style={{ display: "grid", gap: 14 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      padding: 12,
+                      border: "1px solid var(--border-strong)",
+                      borderRadius: "var(--radius-sm)",
+                      background: "var(--paper-subtle)",
+                    }}
+                  >
+                    <div>
+                      <strong style={{ display: "block", textTransform: "uppercase" }}>
+                        {billingStatus.subscription.plan} Plan
+                      </strong>
+                      <span className="mono muted" style={{ fontSize: 11 }}>
+                        Status: {billingStatus.subscription.status} · Period:{" "}
+                        {billingStatus.usage.period}
+                      </span>
+                    </div>
+                    {billingStatus.subscription.stripe_customer_id ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={busy}
+                        onClick={async () => {
+                          setError("");
+                          setBusy(true);
+                          try {
+                            const portal = await createBillingPortal(activeWorkspaceId || "global");
+                            setBillingMsg(`Portal ready: ${portal.url}`);
+                            window.location.assign(portal.url);
+                          } catch (err: unknown) {
+                            setError(err instanceof Error ? err.message : "Could not open portal");
+                          } finally {
+                            setBusy(false);
+                          }
+                        }}
+                      >
+                        Manage Billing
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {billingMsg ? (
+                    <div className="mono" style={{ fontSize: 11.5, color: "var(--status-pass)" }}>
+                      {billingMsg}
+                    </div>
+                  ) : null}
+
+                  <div style={{ display: "grid", gap: 6 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+                      <strong className="mono" style={{ fontSize: 11 }}>
+                        MONTHLY RUNS
+                      </strong>
+                      <span className="mono" style={{ fontVariantNumeric: "tabular-nums" }}>
+                        {billingStatus.usage.runs_used}
+                        {billingStatus.usage.runs_limit !== null
+                          ? ` / ${billingStatus.usage.runs_limit}`
+                          : " / Unlimited"}
+                      </span>
+                    </div>
+                    <div
+                      role="progressbar"
+                      aria-label="Monthly run quota"
+                      aria-valuenow={billingStatus.usage.runs_used}
+                      aria-valuemin={0}
+                      aria-valuemax={billingStatus.usage.runs_limit ?? Math.max(billingStatus.usage.runs_used, 1)}
+                      style={{
+                        blockSize: 8,
+                        borderRadius: 99,
+                        background: "var(--border)",
+                        overflow: "hidden",
+                      }}
+                    >
+                      <div
+                        style={{
+                          blockSize: "100%",
+                          inlineSize:
+                            billingStatus.usage.runs_limit !== null && billingStatus.usage.runs_limit > 0
+                              ? `${Math.min(
+                                  100,
+                                  Math.round(
+                                    (billingStatus.usage.runs_used / billingStatus.usage.runs_limit) *
+                                      100
+                                  )
+                                )}%`
+                              : "12%",
+                          background: "var(--ink)",
+                          transition: "inline-size 180ms var(--ease-standard)",
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {billingStatus.plans
+                      .filter((p) => p.id !== billingStatus.subscription.plan && p.id !== "free")
+                      .map((plan) => (
+                        <div
+                          key={plan.id}
+                          className="wb-env-item"
+                          style={{ padding: "10px 12px", alignItems: "center" }}
+                        >
+                          <div style={{ display: "grid", gap: 2 }}>
+                            <strong style={{ fontSize: 12.5 }}>
+                              {plan.name}
+                              {plan.monthly_price_usd !== null
+                                ? ` · $${plan.monthly_price_usd}/mo`
+                                : " · Custom"}
+                            </strong>
+                            <span className="muted" style={{ fontSize: 11 }}>
+                              {plan.features.slice(0, 2).join(" · ")}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={busy || !billingStatus.stripe_configured}
+                            onClick={async () => {
+                              setError("");
+                              setBusy(true);
+                              try {
+                                const session = await createBillingCheckout(
+                                  activeWorkspaceId || "global",
+                                  plan.id as "pro" | "enterprise"
+                                );
+                                setBillingMsg(`Redirecting to checkout (${session.id})...`);
+                                window.location.assign(session.url);
+                              } catch (err: unknown) {
+                                setError(
+                                  err instanceof Error ? err.message : "Could not start checkout"
+                                );
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          >
+                            Upgrade
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           )}
         </div>

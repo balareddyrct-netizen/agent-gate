@@ -305,4 +305,115 @@ describe("Modals, Chrome, Auth & Utility Components", () => {
       expect(screen.queryByRole("button", { name: /Remove member bob@example\.com/i })).not.toBeInTheDocument();
     });
   });
+
+  it("renders Audit & Retention and conditional Plan & Usage tabs in AccountModal", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/api/keys")) {
+        return new Response(JSON.stringify({ keys: [] }), { status: 200 });
+      }
+      if (url.includes("/api/billing/status")) {
+        return new Response(
+          JSON.stringify({
+            billing_enabled: true,
+            stripe_configured: true,
+            workspace_id: "ws1",
+            subscription: {
+              workspace_id: "ws1",
+              plan: "free",
+              status: "active",
+              stripe_customer_id: null,
+              stripe_subscription_id: null,
+              updated_at: null,
+            },
+            usage: {
+              workspace_id: "ws1",
+              period: "2026-12",
+              plan: "free",
+              runs_used: 42,
+              runs_limit: 250,
+              remaining: 208,
+              billing_enabled: true,
+            },
+            plans: [
+              {
+                id: "free",
+                name: "Free",
+                monthly_price_usd: 0,
+                monthly_runs_limit: 250,
+                max_workspaces: 1,
+                max_seats: 2,
+                retention_days: 30,
+                features: ["250 scenario runs / month"],
+              },
+              {
+                id: "pro",
+                name: "Pro",
+                monthly_price_usd: 49,
+                monthly_runs_limit: 10000,
+                max_workspaces: 5,
+                max_seats: 10,
+                retention_days: 180,
+                features: ["10,000 scenario runs / month", "GitHub App PR checks"],
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/retention")) {
+        return new Response(JSON.stringify({ workspace_id: "ws1", retention_days: 90 }), {
+          status: 200,
+        });
+      }
+      if (url.includes("/api/audit")) {
+        return new Response(
+          JSON.stringify({
+            events: [
+              {
+                id: "ev1",
+                workspace_id: "ws1",
+                actor_id: "u1",
+                role: "owner",
+                action: "retention.updated",
+                target: "ws1",
+                timestamp: "2026-12-31T10:00:00Z",
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    render(
+      <AccountModal
+        open={true}
+        user={{ id: "u1", email: "dev@example.com", name: "Dev User", role: "owner" }}
+        workspaces={[{ id: "ws1", name: "Main", owner_id: "u1", member_ids: ["u1"] }]}
+        activeWorkspaceId="ws1"
+        onClose={vi.fn()}
+        onLogin={vi.fn()}
+        onRegister={vi.fn()}
+        onLogout={vi.fn()}
+        onSelectWorkspace={vi.fn()}
+        onCreateWorkspace={vi.fn()}
+        onDeleteWorkspace={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: /Audit & Retention/i }));
+    await waitFor(() => {
+      expect(screen.getByText("retention.updated")).toBeInTheDocument();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /Plan & Usage/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("tab", { name: /Plan & Usage/i }));
+    await waitFor(() => {
+      expect(screen.getByText("42 / 250")).toBeInTheDocument();
+    });
+  });
 });

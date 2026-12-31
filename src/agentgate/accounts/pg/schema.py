@@ -110,4 +110,21 @@ CREATE TABLE IF NOT EXISTS ag_audit_logs (
     metadata TEXT NOT NULL DEFAULT '{}',
     timestamp TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS ag_subscriptions (
+    workspace_id TEXT PRIMARY KEY,
+    plan TEXT NOT NULL DEFAULT 'free',
+    status TEXT NOT NULL DEFAULT 'active',
+    stripe_customer_id TEXT,
+    stripe_subscription_id TEXT,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ag_usage_events (
+    workspace_id TEXT NOT NULL,
+    period TEXT NOT NULL,
+    runs_used INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (workspace_id, period)
+);
 """
