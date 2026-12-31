@@ -657,3 +657,99 @@ export async function testStudioModel(modelId: string): Promise<ModelTestResult>
     { method: "POST" }
   );
 }
+
+export interface TraceImportResponse {
+  name: string;
+  format: "otlp" | "agentgate" | "generic";
+  yaml_content: string;
+  steps_imported: number;
+  tool_calls_imported: number;
+  llm_calls_imported: number;
+  tool_sequence: string[];
+  cost_limit_usd: number;
+  step_limit: number;
+  assertions_count: number;
+}
+
+export async function importTraceToScenario(payload: {
+  trace: unknown;
+  name?: string;
+  prompt?: string;
+  target_type?: string;
+  entrypoint?: string;
+}): Promise<TraceImportResponse> {
+  return requestJson<TraceImportResponse>("/api/trace/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface SecurityPackMeta {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  owasp_controls: string[];
+  payload_count: number;
+  categories: string[];
+}
+
+export interface SecurityPackPayloadItem {
+  id: string;
+  category: string;
+  payload: string;
+}
+
+export async function fetchSecurityPacks(): Promise<SecurityPackMeta[]> {
+  const data = await requestJson<{ packs: SecurityPackMeta[] }>("/api/security/packs");
+  return data.packs ?? [];
+}
+
+export async function fetchSecurityPackPayloads(
+  packId: string
+): Promise<SecurityPackPayloadItem[]> {
+  const data = await requestJson<{ payloads: SecurityPackPayloadItem[] }>(
+    `/api/security/packs?pack=${encodeURIComponent(packId)}`
+  );
+  return data.payloads ?? [];
+}
+
+export interface WorkspaceMember {
+  workspace_id: string;
+  user_id: string;
+  email: string;
+  role: "owner" | "admin" | "editor" | "viewer";
+  invited_at: string;
+}
+
+export async function fetchWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]> {
+  const data = await requestJson<{ members: WorkspaceMember[] }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/members`
+  );
+  return data.members ?? [];
+}
+
+export async function saveWorkspaceMember(
+  workspaceId: string,
+  member: { email: string; user_id?: string; role: string }
+): Promise<WorkspaceMember> {
+  return requestJson<WorkspaceMember>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/members`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(member),
+    }
+  );
+}
+
+export async function removeWorkspaceMember(
+  workspaceId: string,
+  memberId: string
+): Promise<void> {
+  await requestJson<{ deleted: boolean }>(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(memberId)}`,
+    { method: "DELETE" }
+  );
+}

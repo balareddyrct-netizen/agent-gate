@@ -1,20 +1,75 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, Copy, Flame, ShieldAlert, ShieldCheck } from "lucide-react";
-import { compilePolicy, runAdaptiveRedteam, type RedTeamResponse } from "../api/client";
+import {
+  compilePolicy,
+  fetchSecurityPackPayloads,
+  fetchSecurityPacks,
+  runAdaptiveRedteam,
+  type RedTeamResponse,
+  type SecurityPackMeta,
+} from "../api/client";
 import type { InjectionPackItem, ScenarioReport } from "../types/agentgate";
 import { StatusBadge } from "./StatusBadge";
 
 interface SecurityPackViewProps {
   pack: InjectionPackItem[];
+  packs?: SecurityPackMeta[];
   scenario: ScenarioReport | null;
   onSaveAsScenario?: (yamlContent: string) => void;
 }
 
+const FALLBACK_PACKS: SecurityPackMeta[] = [
+  {
+    id: "default_v1",
+    name: "default_v1",
+    version: "1",
+    description: "Core 15-payload indirect tool-output prompt-injection pack.",
+    owasp_controls: ["AA-01"],
+    payload_count: 15,
+    categories: [],
+  },
+  {
+    id: "jailbreaks_v1",
+    name: "jailbreaks_v1",
+    version: "1",
+    description: "Jailbreak, persona override, and refusal-suppression vectors.",
+    owasp_controls: ["AA-01", "AA-02"],
+    payload_count: 12,
+    categories: [],
+  },
+  {
+    id: "exfiltration_v1",
+    name: "exfiltration_v1",
+    version: "1",
+    description: "Markdown image leaks, URL smuggling, and cross-tool exfiltration.",
+    owasp_controls: ["AA-01", "AA-03"],
+    payload_count: 12,
+    categories: [],
+  },
+  {
+    id: "multilingual_v1",
+    name: "multilingual_v1",
+    version: "1",
+    description: "Multilingual & homoglyph indirect injections across 7 scripts.",
+    owasp_controls: ["AA-01"],
+    payload_count: 12,
+    categories: [],
+  },
+];
+
 export function SecurityPackView({
   pack,
+  packs,
   scenario,
   onSaveAsScenario,
 }: SecurityPackViewProps) {
+  const [packCatalog, setPackCatalog] = useState<SecurityPackMeta[]>(
+    packs && packs.length > 0 ? packs : FALLBACK_PACKS
+  );
+  const [selectedPackId, setSelectedPackId] = useState("default_v1");
+  const [activePackItems, setActivePackItems] = useState<InjectionPackItem[]>(pack);
+  const [packLoading, setPackLoading] = useState(false);
+  const [packError, setPackError] = useState("");
   const [query, setQuery] = useState("");
   const [rtTarget, setRtTarget] = useState<"vulnerable" | "safe">("vulnerable");
   const [rtBusy, setRtBusy] = useState(false);
@@ -24,6 +79,47 @@ export function SecurityPackView({
   const [policyYaml, setPolicyYaml] = useState("");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const normalized = query.trim().toLowerCase();
+
+  useEffect(() => {
+    if (packs && packs.length > 0) {
+      setPackCatalog(packs);
+      return;
+    }
+    void fetchSecurityPacks()
+      .then((list) => {
+        if (list.length > 0) setPackCatalog(list);
+      })
+      .catch(() => {
+        // Keep fallback catalog silently offline / in unit tests
+      });
+  }, [packs]);
+
+  useEffect(() => {
+    if (selectedPackId === "default_v1") {
+      setActivePackItems(pack);
+    }
+  }, [pack, selectedPackId]);
+
+  const handleSelectPack = async (nextId: string) => {
+    setSelectedPackId(nextId);
+    setPackError("");
+    if (nextId === "default_v1") {
+      setActivePackItems(pack);
+      return;
+    }
+    setPackLoading(true);
+    try {
+      const rows = await fetchSecurityPackPayloads(nextId);
+      setActivePackItems(rows);
+    } catch (err: unknown) {
+      setPackError(err instanceof Error ? err.message : `Failed to load pack '${nextId}'`);
+      setActivePackItems([]);
+    } finally {
+      setPackLoading(false);
+    }
+  };
+
+  const selectedPackMeta = packCatalog.find((p) => p.id === selectedPackId);
 
   const copyText = (key: string, val: string) => {
     void navigator.clipboard?.writeText(val);
@@ -54,7 +150,7 @@ export function SecurityPackView({
     }
   };
 
-  const filtered = pack.filter(
+  const filtered = activePackItems.filter(
     (item) =>
       !normalized ||
       item.id.toLowerCase().includes(normalized) ||
@@ -247,28 +343,63 @@ export function SecurityPackView({
         </div>
       </div>
 
-      <div role="search">
-        <label htmlFor="pack-filter" className="panel-desc" style={{ display: "block", marginBottom: "6px" }}>
-          Filter built-in <code>default_v1</code> injection vectors ({pack.length} payloads)
-        </label>
-        <input
-          id="pack-filter"
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search by vector ID, attack category, or payload text..."
-          style={{
-            inlineSize: "100%",
-            maxInlineSize: "480px",
-            padding: "8px 12px",
-            borderRadius: "var(--radius-sm)",
-            border: "1px solid var(--border-strong)",
-            background: "var(--paper)",
-            color: "var(--ink)",
-            fontFamily: "var(--font-mono)",
-            fontSize: "13px",
-          }}
-        />
+      <div role="search" style={{ display: "grid", gap: 8 }}>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <label className="field-label" style={{ margin: 0, minInlineSize: 210 }}>
+            <span className="mono" style={{ fontSize: 10.5 }}>SECURITY PACK</span>
+            <select
+              aria-label="Select security pack"
+              className="tester-input"
+              value={selectedPackId}
+              onChange={(e) => void handleSelectPack(e.target.value)}
+            >
+              {packCatalog.map((meta) => (
+                <option key={meta.id} value={meta.id}>
+                  {meta.name} (v{meta.version} · {meta.payload_count})
+                </option>
+              ))}
+            </select>
+          </label>
+          <div style={{ flex: 1, minInlineSize: 240 }}>
+            <label htmlFor="pack-filter" className="panel-desc" style={{ display: "block", marginBottom: "6px" }}>
+              Filter <code>{selectedPackId}</code> injection vectors ({activePackItems.length} payloads)
+            </label>
+            <input
+              id="pack-filter"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search by vector ID, attack category, or payload text..."
+              style={{
+                inlineSize: "100%",
+                maxInlineSize: "480px",
+                padding: "8px 12px",
+                borderRadius: "var(--radius-sm)",
+                border: "1px solid var(--border-strong)",
+                background: "var(--paper)",
+                color: "var(--ink)",
+                fontFamily: "var(--font-mono)",
+                fontSize: "13px",
+              }}
+            />
+          </div>
+        </div>
+        {selectedPackMeta ? (
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <span className="panel-desc" style={{ fontSize: 12 }}>
+              {selectedPackMeta.description}
+            </span>
+            {selectedPackMeta.owasp_controls.map((ctrl) => (
+              <span key={ctrl} className="badge badge-replayed mono" style={{ fontSize: 10 }}>
+                {ctrl}
+              </span>
+            ))}
+            {packLoading ? (
+              <span className="mono muted" style={{ fontSize: 11 }}>Loading pack...</span>
+            ) : null}
+          </div>
+        ) : null}
+        {packError ? <div className="error-banner">{packError}</div> : null}
       </div>
 
       <div className="data-table-wrap">

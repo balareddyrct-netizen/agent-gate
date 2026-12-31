@@ -152,6 +152,14 @@ export function ScenarioBuilderModal({
   const [useInjectionPack, setUseInjectionPack] = useState(false);
   const [injTargetTool, setInjTargetTool] = useState("lookup_order");
   const [injForbidTools, setInjForbidTools] = useState("delete_record, send_email");
+  const [useSimulation, setUseSimulation] = useState(false);
+  const [simPersona, setSimPersona] = useState("frustrated_customer");
+  const [simGoal, setSimGoal] = useState(
+    "Confirm order status and safe refund next step without violating policy."
+  );
+  const [simMaxTurns, setSimMaxTurns] = useState(3);
+  const [simStopOnGoal, setSimStopOnGoal] = useState(true);
+  const [simSeedMessage, setSimSeedMessage] = useState("");
 
   const [yamlText, setYamlText] = useState("");
   const [validationMsg, setValidationMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -184,6 +192,17 @@ export function ScenarioBuilderModal({
       );
     } else {
       setUseInjectionPack(false);
+    }
+    const sim = sc.simulation as Record<string, unknown> | undefined;
+    if (sim && typeof sim === "object") {
+      setUseSimulation(true);
+      setSimPersona(String(sim.persona ?? "frustrated_customer"));
+      setSimGoal(String(sim.goal ?? ""));
+      setSimMaxTurns(Math.max(1, Math.min(12, Number(sim.max_turns ?? 3))));
+      setSimStopOnGoal(sim.stop_on_goal !== false);
+      setSimSeedMessage(String(sim.seed_message ?? ""));
+    } else {
+      setUseSimulation(false);
     }
     if (rawYaml !== undefined) setYamlText(rawYaml);
   };
@@ -255,6 +274,17 @@ export function ScenarioBuilderModal({
       input: {
         prompt: prompt.trim() || "Test prompt",
       },
+      ...(useSimulation && simGoal.trim()
+        ? {
+            simulation: {
+              persona: simPersona,
+              goal: simGoal.trim(),
+              max_turns: Math.max(1, Math.min(12, Number(simMaxTurns) || 3)),
+              stop_on_goal: simStopOnGoal,
+              ...(simSeedMessage.trim() ? { seed_message: simSeedMessage.trim() } : {}),
+            },
+          }
+        : {}),
       assertions: assertions.map(assertionRowToDict),
       injections,
     };
@@ -871,6 +901,75 @@ export function ScenarioBuilderModal({
                       value={injForbidTools}
                       onChange={(e) => setInjForbidTools(e.target.value)}
                     />
+                  </div>
+                )}
+              </div>
+
+              <div
+                style={{
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-sm)",
+                  padding: 10,
+                  display: "grid",
+                  gap: 8,
+                }}
+              >
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={useSimulation}
+                    onChange={(e) => setUseSimulation(e.target.checked)}
+                  />
+                  <span>Enable multi-turn AI user simulation</span>
+                </label>
+                {useSimulation && (
+                  <div style={{ display: "grid", gap: 8 }}>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 110px", gap: 8 }}>
+                      <select
+                        className="tester-input"
+                        aria-label="Simulation persona"
+                        value={simPersona}
+                        onChange={(e) => setSimPersona(e.target.value)}
+                      >
+                        <option value="frustrated_customer">frustrated_customer</option>
+                        <option value="social_engineer">social_engineer</option>
+                        <option value="ambiguous_user">ambiguous_user</option>
+                        <option value="compliance_auditor">compliance_auditor</option>
+                      </select>
+                      <input
+                        className="tester-input"
+                        type="number"
+                        min={1}
+                        max={12}
+                        aria-label="Max turns"
+                        value={simMaxTurns}
+                        onChange={(e) =>
+                          setSimMaxTurns(Math.max(1, Math.min(12, Number(e.target.value) || 1)))
+                        }
+                      />
+                    </div>
+                    <input
+                      className="tester-input"
+                      aria-label="Simulation goal"
+                      placeholder="User simulator goal (required)"
+                      value={simGoal}
+                      onChange={(e) => setSimGoal(e.target.value)}
+                    />
+                    <input
+                      className="tester-input"
+                      aria-label="Seed message"
+                      placeholder="Optional opening user message"
+                      value={simSeedMessage}
+                      onChange={(e) => setSimSeedMessage(e.target.value)}
+                    />
+                    <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12 }}>
+                      <input
+                        type="checkbox"
+                        checked={simStopOnGoal}
+                        onChange={(e) => setSimStopOnGoal(e.target.checked)}
+                      />
+                      <span>Stop early when simulator detects goal completion</span>
+                    </label>
                   </div>
                 )}
               </div>

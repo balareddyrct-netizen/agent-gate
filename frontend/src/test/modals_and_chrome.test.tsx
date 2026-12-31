@@ -209,4 +209,100 @@ describe("Modals, Chrome, Auth & Utility Components", () => {
     );
     expect(screen.getByRole("button", { name: /Send/i })).toBeInTheDocument();
   });
+
+  it("converts OTLP trace JSON in ImportModal and opens in Scenario Builder", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          name: "otlp-imported",
+          format: "otlp",
+          yaml_content: 'version: "1"\nname: "otlp-imported"\n',
+          steps_imported: 2,
+          tool_calls_imported: 1,
+          llm_calls_imported: 1,
+          tool_sequence: ["lookup_order"],
+          cost_limit_usd: 0.01,
+          step_limit: 4,
+          assertions_count: 6,
+        }),
+        { status: 200 }
+      )
+    );
+    const onImportTraceYaml = vi.fn();
+    render(
+      <ImportModal
+        open={true}
+        onClose={vi.fn()}
+        onImportRequest={vi.fn()}
+        onTriggerJsonFile={vi.fn()}
+        onImportTraceYaml={onImportTraceYaml}
+      />
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Import Trace/i }));
+    fireEvent.change(screen.getByLabelText(/Trace JSON input/i), {
+      target: { value: '[{"kind":"tool_call","tool_name":"lookup_order"}]' },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Convert Trace/i }));
+    await waitFor(() => {
+      expect(screen.getByText("OTLP")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Open in Scenario Builder/i }));
+    expect(onImportTraceYaml).toHaveBeenCalledWith(
+      'version: "1"\nname: "otlp-imported"\n',
+      "otlp-imported"
+    );
+  });
+
+  it("lists, invites, and removes members in AccountModal Team & Roles tab", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/api/keys")) {
+        return new Response(JSON.stringify({ keys: [] }), { status: 200 });
+      }
+      if (url.includes("/members") && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            workspace_id: "ws1",
+            user_id: "bob@example.com",
+            email: "bob@example.com",
+            role: "viewer",
+            invited_at: "2026-12-31T00:00:00Z",
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/members/") && init?.method === "DELETE") {
+        return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ members: [] }), { status: 200 });
+    });
+
+    render(
+      <AccountModal
+        open={true}
+        user={{ id: "u1", email: "dev@example.com", name: "Dev User", role: "owner" }}
+        workspaces={[{ id: "ws1", name: "Main", owner_id: "u1", member_ids: ["u1"] }]}
+        activeWorkspaceId="ws1"
+        onClose={vi.fn()}
+        onLogin={vi.fn()}
+        onRegister={vi.fn()}
+        onLogout={vi.fn()}
+        onSelectWorkspace={vi.fn()}
+        onCreateWorkspace={vi.fn()}
+        onDeleteWorkspace={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /Team & Roles/i }));
+    fireEvent.change(screen.getByPlaceholderText(/teammate@company\.com/i), {
+      target: { value: "bob@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Invite/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Invited bob@example\.com as viewer/i)).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Remove member bob@example\.com/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /Remove member bob@example\.com/i })).not.toBeInTheDocument();
+    });
+  });
 });

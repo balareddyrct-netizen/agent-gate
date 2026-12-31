@@ -295,6 +295,16 @@ export interface PluginInfo {
   example_yaml: string;
 }
 
+export interface InjectionPackMeta {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  owasp_controls: string[];
+  payload_count: number;
+  categories: string[];
+}
+
 export interface WorkspaceSnapshot {
   project: string;
   version: string;
@@ -303,6 +313,7 @@ export interface WorkspaceSnapshot {
   auth_required?: boolean;
   scenarios: ScenarioSummary[];
   injection_pack: InjectionPackItem[];
+  injection_packs?: InjectionPackMeta[];
   history?: HistoryEntry[];
   plugins?: PluginInfo[];
   studio_tools?: string[];

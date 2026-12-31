@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, KeyRound, LogOut, Plus, Trash2, User, X } from "lucide-react";
+import { Check, Copy, KeyRound, LogOut, Plus, Trash2, User, Users, X } from "lucide-react";
 import {
   createApiKey,
   fetchApiKeys,
+  fetchWorkspaceMembers,
+  removeWorkspaceMember,
   revokeApiKey,
+  saveWorkspaceMember,
   type AccountUser,
   type AccountWorkspace,
   type ApiKeyItem,
+  type WorkspaceMember,
 } from "../api/client";
 
 interface AccountModalProps {
@@ -45,6 +49,11 @@ export function AccountModal({
   const [newKeyLabel, setNewKeyLabel] = useState("");
   const [revealedKey, setRevealedKey] = useState("");
   const [copiedKey, setCopiedKey] = useState(false);
+  const [accountTab, setAccountTab] = useState<"workspace" | "team">("workspace");
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<"viewer" | "editor" | "admin">("viewer");
+  const [teamMsg, setTeamMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -54,6 +63,17 @@ export function AccountModal({
       .then(setApiKeys)
       .catch(() => setApiKeys([]));
   }, [open, user, activeWorkspaceId]);
+
+  useEffect(() => {
+    if (!open || !user || !activeWorkspaceId || accountTab !== "team") return;
+    setTeamMsg("");
+    void fetchWorkspaceMembers(activeWorkspaceId)
+      .then(setMembers)
+      .catch((err: unknown) => {
+        setMembers([]);
+        setError(err instanceof Error ? err.message : "Could not load members");
+      });
+  }, [open, user, activeWorkspaceId, accountTab]);
 
   if (!open) return null;
 
@@ -232,7 +252,36 @@ export function AccountModal({
                 </button>
               </div>
 
-              <div style={{ display: "grid", gap: 8 }}>
+              <div role="tablist" aria-label="Account sections" style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={accountTab === "workspace"}
+                  className={`btn btn-sm ${accountTab === "workspace" ? "btn-primary" : ""}`}
+                  onClick={() => {
+                    setAccountTab("workspace");
+                    setError("");
+                  }}
+                >
+                  Workspace &amp; Keys
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={accountTab === "team"}
+                  className={`btn btn-sm ${accountTab === "team" ? "btn-primary" : ""}`}
+                  onClick={() => {
+                    setAccountTab("team");
+                    setError("");
+                  }}
+                >
+                  <Users size={12} /> Team &amp; Roles
+                </button>
+              </div>
+
+              {accountTab === "workspace" ? (
+                <>
+                  <div style={{ display: "grid", gap: 8 }}>
                 <strong className="mono" style={{ fontSize: 11, letterSpacing: "0.06em" }}>
                   WORKSPACES ({workspaces.length})
                 </strong>
@@ -372,6 +421,153 @@ export function AccountModal({
                   </button>
                 </div>
               </div>
+                </>
+              ) : (
+                <div style={{ display: "grid", gap: 12 }}>
+                  <strong className="mono" style={{ fontSize: 11, letterSpacing: "0.06em" }}>
+                    WORKSPACE MEMBERS ({members.length})
+                  </strong>
+                  {teamMsg ? (
+                    <div className="mono" style={{ fontSize: 11.5, color: "var(--status-pass)" }}>
+                      {teamMsg}
+                    </div>
+                  ) : null}
+                  <div className="wb-env-list">
+                    {members.length === 0 ? (
+                      <div className="panel-desc" style={{ padding: 10, fontSize: 12 }}>
+                        No invited members yet. Invite teammates by email below.
+                      </div>
+                    ) : (
+                      members.map((m) => (
+                        <div key={m.user_id} className="wb-env-item" style={{ padding: "8px 10px" }}>
+                          <div style={{ display: "grid", gap: 2 }}>
+                            <span style={{ fontSize: 12, fontWeight: 600 }}>
+                              {m.email || m.user_id}
+                            </span>
+                            <span className="mono muted" style={{ fontSize: 10 }}>
+                              {m.user_id}
+                            </span>
+                          </div>
+                          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                            <select
+                              className="tester-input"
+                              aria-label={`Role for ${m.email || m.user_id}`}
+                              style={{ padding: "4px 6px", fontSize: 11 }}
+                              value={m.role}
+                              disabled={m.role === "owner"}
+                              onChange={async (e) => {
+                                const nextRole = e.target.value;
+                                setError("");
+                                try {
+                                  const updated = await saveWorkspaceMember(activeWorkspaceId, {
+                                    email: m.email,
+                                    user_id: m.user_id,
+                                    role: nextRole,
+                                  });
+                                  setMembers((prev) =>
+                                    prev.map((item) =>
+                                      item.user_id === m.user_id ? updated : item
+                                    )
+                                  );
+                                  setTeamMsg(`Updated ${m.email || m.user_id} to ${nextRole}.`);
+                                } catch (err: unknown) {
+                                  setError(
+                                    err instanceof Error ? err.message : "Failed to update role"
+                                  );
+                                }
+                              }}
+                            >
+                              <option value="viewer">viewer</option>
+                              <option value="editor">editor</option>
+                              <option value="admin">admin</option>
+                              <option value="owner">owner</option>
+                            </select>
+                            {m.role !== "owner" ? (
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                aria-label={`Remove member ${m.email || m.user_id}`}
+                                onClick={async () => {
+                                  setError("");
+                                  try {
+                                    await removeWorkspaceMember(activeWorkspaceId, m.user_id);
+                                    setMembers((prev) =>
+                                      prev.filter((item) => item.user_id !== m.user_id)
+                                    );
+                                  } catch (err: unknown) {
+                                    setError(
+                                      err instanceof Error ? err.message : "Failed to remove member"
+                                    );
+                                  }
+                                }}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            ) : null}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!inviteEmail.trim() || !activeWorkspaceId) return;
+                      setError("");
+                      setTeamMsg("");
+                      setBusy(true);
+                      try {
+                        const created = await saveWorkspaceMember(activeWorkspaceId, {
+                          email: inviteEmail.trim(),
+                          role: inviteRole,
+                        });
+                        setMembers((prev) => [
+                          ...prev.filter((item) => item.user_id !== created.user_id),
+                          created,
+                        ]);
+                        setTeamMsg(`Invited ${created.email} as ${created.role}.`);
+                        setInviteEmail("");
+                      } catch (err: unknown) {
+                        setError(err instanceof Error ? err.message : "Failed to invite member");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+                  >
+                    <input
+                      className="tester-input"
+                      type="email"
+                      required
+                      style={{ flex: 1, minInlineSize: 180 }}
+                      placeholder="teammate@company.com"
+                      value={inviteEmail}
+                      onChange={(e) => setInviteEmail(e.target.value)}
+                    />
+                    <select
+                      className="tester-input"
+                      aria-label="Invite role"
+                      style={{ width: 105 }}
+                      value={inviteRole}
+                      onChange={(e) =>
+                        setInviteRole(e.target.value as "viewer" | "editor" | "admin")
+                      }
+                    >
+                      <option value="viewer">viewer</option>
+                      <option value="editor">editor</option>
+                      <option value="admin">admin</option>
+                    </select>
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-sm"
+                      disabled={busy || !inviteEmail.trim()}
+                    >
+                      <Plus size={12} /> Invite
+                    </button>
+                  </form>
+                </div>
+              )}
             </div>
           )}
         </div>

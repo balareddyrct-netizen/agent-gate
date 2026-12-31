@@ -1467,6 +1467,7 @@ export function App() {
                 {activeTab === "security" ? (
                   <SecurityPackView
                     pack={workspace?.injection_pack ?? []}
+                    packs={workspace?.injection_packs}
                     scenario={activeScenarioReport}
                     onSaveAsScenario={(yaml) => {
                       setEditingScenario(null);
@@ -1536,6 +1537,12 @@ export function App() {
             setStatusNote(`Imported ${label} into a new workbench tab.`);
           }}
           onTriggerJsonFile={() => fileInputRef.current?.click()}
+          onImportTraceYaml={(yaml, label) => {
+            setEditingScenario(null);
+            setBuilderInitialYaml(yaml);
+            setBuilderOpen(true);
+            setStatusNote(`Converted trace into scenario "${label}".`);
+          }}
         />
 
         <EnvironmentsModal
